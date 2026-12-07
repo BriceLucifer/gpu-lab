@@ -29,6 +29,10 @@ run() {      # dir  command...  (runs in tests/out/<dir>, log in run.log)
     d=$OUT/$1; shift; mkdir -p "$d"; (cd "$d" && "$@" > run.log 2>&1)
 }
 
+# the guide pages must match their sources and the code they quote (python3 guide/build.py)
+if python3 guide/build.py --check > "$OUT/guide-pages.log" 2>&1; then ok "guide pages up to date"
+else bad guide-pages "$(cat "$OUT/guide-pages.log")"; fi
+
 TG=$ROOT/tinygpu-v2
 run tinygpu-teapot $TG/verilator_sim/obj_dir/tinygpu_v2 $TG/3Dmodels/teapot_992_cyan.bin -headless 30
 expect tinygpu-teapot-flash $OUT/tinygpu-teapot/run.log "frame 30 saved | flash txn 10913"

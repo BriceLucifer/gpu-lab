@@ -1,0 +1,321 @@
+<!--meta
+title_zh: 设计自己的 GPU
+title_en: Design your own GPU
+desc_zh: 预算从 8 根引脚变成一块 FPGA 以后，GPU 该怎么设计：片内双口显存、命令端口、亚像素边函数、4 条像素通道、流水线冒险，以及每一步的取舍。
+desc_en: How a GPU changes when the budget grows from 8 pins to an FPGA: on-chip dual-port memory, a command port, subpixel edge functions, 4 pixel lanes, pipeline hazards, and the tradeoff behind each step.
+-->
+<p class="kicker">⟪第 4 章 · 自己设计¦Chapter 4 · Design⟫</p>
+<h1>⟪设计自己的 GPU¦Design your own GPU⟫</h1>
+<bi>
+<p class="lead">读懂、改造过 TinyGPU 以后，下一步是从一张白纸开始设计一个 GPU。这一章的 GPU（<code>fpga-gpu/rtl/gpu.v</code>，310 行）面向一块中端 FPGA。预算变了，答案就全变了：同样是画一个带纹理的地球，它用 50 MHz 时钟每帧只要约 5.4 万个时钟，约 925 帧/秒。</p>
+<p>这一章的重点不是代码，而是<b>预算如何决定架构</b>：每一个设计决定，都对照 TinyGPU 看它为什么不一样。</p>
+||
+<p class="lead">After reading and modifying TinyGPU, the next step is to design a GPU from a blank page. This chapter's GPU (<code>fpga-gpu/rtl/gpu.v</code>, 310 lines) targets a mid-range FPGA. A different budget changes every answer: drawing a textured Earth takes about 54,000 clocks per frame at 50 MHz, about 925 frames per second.</p>
+<p>The point of this chapter is not the code but <b>how the budget decides the architecture</b>: every decision is compared with TinyGPU to see why it comes out differently.</p>
+</bi>
+<div class="grid2">
+<figure><img class="px" src="img/globe.gif" alt="TinyGPU globe" width="320" height="240"><figcaption>⟪TinyGPU v2（改造后）：1368 个三角形，64 色，约 10 帧/秒¦TinyGPU v2 (modified): 1368 triangles, 64 colours, about 10 fps⟫</figcaption></figure>
+<figure><img class="px" src="img/fpga_earth.gif" alt="FPGA GPU earth" width="320" height="240"><figcaption>⟪本章的 GPU：3968 个三角形，65536 色，逐顶点光照，50 MHz 下约 925 帧/秒¦This chapter's GPU: 3968 triangles, 65,536 colours, per-vertex lighting, about 925 fps at 50 MHz⟫</figcaption></figure>
+</div>
+<div class="warn"><span class="callout-h">⟪状态¦Status⟫</span>
+<bi>
+<p>和整个仓库一样，这里的结果全部来自 Verilator 仿真，还没有综合、上板。50 MHz 是设计目标，不是实测值。4.5 节会说明，要真正放进 FPGA 还差哪些工作。</p>
+||
+<p>Like everything in this repository, these results come from Verilator simulation; nothing has been synthesised or run on a board. 50 MHz is a design target, not a measurement. Section 4.5 lists what is still missing for a real FPGA.</p>
+</bi></div>
+
+<!-- ============================================================== -->
+<h2 id="budget"><span class="num">4.1</span>⟪新的预算¦A new budget⟫</h2>
+<bi>
+<p>目标是一块 Artix-7 100T 级别的 FPGA（Xilinx 的中端芯片，很多入门开发板用它）：</p>
+||
+<p>The target is an Artix-7 100T class FPGA (Xilinx's mid-range part, used on many starter boards):</p>
+</bi>
+<div class="tw"><table>
+<tr><th>⟪资源¦Resource⟫</th><th>TinyGPU v2 (Tiny Tapeout)</th><th>⟪Artix-7 100T 级 FPGA¦Artix-7 100T class FPGA⟫</th></tr>
+<tr><td>⟪片上存储¦On-chip memory⟫</td><td>⟪只有触发器¦flip-flops only⟫</td><td>⟪135 块 36 Kb 块 RAM，约 600 KB，每块两个独立端口¦135 block RAMs of 36 Kb, about 600 KB, each with two independent ports⟫</td></tr>
+<tr><td>⟪乘法器¦Multipliers⟫</td><td>⟪自己用加法器串行做¦built serially from adders⟫</td><td>⟪240 个 DSP 硬核，每个一时钟一次 25 × 18 位乘加¦240 DSP blocks, each a 25 × 18-bit multiply-add per clock⟫</td></tr>
+<tr><td>⟪逻辑¦Logic⟫</td><td>⟪约 24 万晶体管¦~240k transistors⟫</td><td>⟪约 6.3 万个查找表¦about 63,000 lookup tables⟫</td></tr>
+<tr><td>⟪时钟¦Clock⟫</td><td>25 MHz</td><td>⟪目标 50 MHz¦target 50 MHz⟫</td></tr>
+<tr><td>⟪显存带宽¦Memory bandwidth⟫</td><td>⟪4 bit × 25 MHz，显示和渲染共用¦4 bit × 25 MHz, shared by display and rendering⟫</td><td>⟪每块 RAM 每端口每时钟一个字，所有块同时工作¦one word per port per clock per block RAM, all blocks at once⟫</td></tr>
+</table></div>
+<bi>
+<p>最大的变化是第一行：<b>显存可以放在芯片里，而且是双端口的</b>。TinyGPU 所有的痛苦（第 1 章的总线分时、保护带、每次访问 16 个时钟的开销）都来自显存在片外。把它搬进来，这些问题就整个消失了。剩下的问题变成：这么多 RAM 怎么分配？</p>
+||
+<p>The biggest change is the first row: <b>video memory can live on the chip, with two ports</b>. All of TinyGPU's pain (the time sharing, guard bands and 16-clock access overhead of chapter 1) comes from memory being off-chip. Bring it inside and those problems disappear entirely. The new question is how to spend all that RAM.</p>
+</bi>
+<div class="tw"><table>
+<tr><th>⟪缓冲¦Buffer⟫</th><th>⟪格式¦Format⟫</th><th class="r">⟪大小¦Size⟫</th></tr>
+<tr><td>⟪两块颜色缓冲¦Two colour buffers⟫</td><td>⟪320×240，RGB565（16 bit）¦320×240, RGB565 (16 bit)⟫</td><td class="r">300 KB</td></tr>
+<tr><td>⟪深度缓冲¦Depth buffer⟫</td><td>⟪320×240，16 bit¦320×240, 16 bit⟫</td><td class="r">150 KB</td></tr>
+<tr><td>⟪纹理¦Texture⟫</td><td>⟪256×256，8 bit 索引¦256×256, 8-bit index⟫</td><td class="r">64 KB</td></tr>
+<tr><td>⟪纹理调色板¦Texture palette⟫</td><td>⟪256 色 × RGB565¦256 colours × RGB565⟫</td><td class="r">0.5 KB</td></tr>
+<tr class="total"><td>⟪合计¦Total⟫</td><td></td><td class="r">⟪≈ 514 KB，约占 85%¦≈ 514 KB, about 85%⟫</td></tr>
+</table></div>
+<bi>
+<p>这张表就是整个设计的骨架。每一项都是一个取舍：</p>
+<ul>
+<li><b>分辨率还是 320×240</b>：640×480 的双缓冲就要 1.2 MB，放不下。</li>
+<li><b>RGB565 而不是 RGB888</b>：每像素 2 字节而不是 3 字节，省 150 KB。65536 色已经比 TinyGPU 的 64 色好了一千倍。</li>
+<li><b>16 位深度</b>：TinyGPU 只有 8 位（整个模型约 38 级），这里有 65536 级。</li>
+<li><b>纹理用 8 位索引 + 调色板</b>：直接存 RGB565 纹理要 128 KB；索引只要 64 KB，256 色用 k-means 从 NASA 原图里挑，平均误差只有 2.5/255。</li>
+</ul>
+||
+<p>This table is the skeleton of the whole design. Each row is a tradeoff:</p>
+<ul>
+<li><b>Still 320×240</b>: double-buffered 640×480 alone would need 1.2 MB, which does not fit.</li>
+<li><b>RGB565, not RGB888</b>: 2 bytes per pixel instead of 3 saves 150 KB. 65,536 colours is already a thousand times TinyGPU's 64.</li>
+<li><b>16-bit depth</b>: TinyGPU has 8 bits (about 38 levels across a model); this has 65,536.</li>
+<li><b>Texture as 8-bit indices + palette</b>: an RGB565 texture would take 128 KB; indices take 64 KB, and the 256 colours are picked from the NASA image by k-means with a mean error of only 2.5/255.</li>
+</ul>
+</bi>
+
+<!-- ============================================================== -->
+<h2 id="arch"><span class="num">4.2</span>⟪架构¦Architecture⟫</h2>
+<svg class="dia" viewBox="0 0 760 300" role="img" aria-label="FPGA GPU architecture">
+  <rect class="amber" x="10" y="40" width="130" height="200" rx="10"/><text class="t-name" x="75" y="66" text-anchor="middle">host = CPU</text><text class="t-small" x="75" y="86" text-anchor="middle">sim/main.cpp</text>
+  <text class="t-small" x="75" y="118" text-anchor="middle">transform</text><text class="t-small" x="75" y="136" text-anchor="middle">projection</text><text class="t-small" x="75" y="154" text-anchor="middle">per-vertex light</text><text class="t-small" x="75" y="190" text-anchor="middle">texture upload</text>
+  <path class="line-a" d="M140 120 H180"/><text class="t-mono-s" x="160" y="110" text-anchor="middle">cmd</text><text class="t-mono-s" x="160" y="140" text-anchor="middle">valid/ready</text>
+  <rect class="dash" x="180" y="14" width="570" height="270" rx="12"/><text class="t-small" x="190" y="30">gpu.v</text>
+  <rect class="box" x="195" y="60" width="110" height="120" rx="8"/><text class="t-name" x="250" y="84" text-anchor="middle">setup</text>
+  <text class="t-small" x="250" y="104" text-anchor="middle">bbox (clamped)</text><text class="t-small" x="250" y="120" text-anchor="middle">cull in 1 clk</text><text class="t-small" x="250" y="136" text-anchor="middle">1/area: 9 clk</text><text class="t-small" x="250" y="152" text-anchor="middle">gradients</text>
+  <path class="line" d="M305 120 H325"/>
+  <rect class="accent" x="325" y="45" width="250" height="150" rx="8"/><text class="t-name" x="450" y="66" text-anchor="middle">raster: 4 lanes × 3 stages</text>
+  <g class="t-mono-s">
+  <rect class="box2" x="338" y="78" width="72" height="104" rx="5"/><text x="374" y="96" text-anchor="middle">P1</text><text x="374" y="116" text-anchor="middle">edges</text><text x="374" y="132" text-anchor="middle">Z read</text><text x="374" y="148" text-anchor="middle">texel</text>
+  <rect class="box2" x="414" y="78" width="72" height="104" rx="5"/><text x="450" y="96" text-anchor="middle">P2</text><text x="450" y="124" text-anchor="middle">palette</text>
+  <rect class="box2" x="490" y="78" width="72" height="104" rx="5"/><text x="526" y="96" text-anchor="middle">P3</text><text x="526" y="116" text-anchor="middle">Z test</text><text x="526" y="132" text-anchor="middle">shade</text><text x="526" y="148" text-anchor="middle">write</text>
+  </g>
+  <rect class="green" x="600" y="40" width="135" height="44" rx="6"/><text class="t-name" x="667" y="66" text-anchor="middle">Z 16 bit</text>
+  <rect class="green" x="600" y="94" width="135" height="44" rx="6"/><text class="t-name" x="667" y="114" text-anchor="middle">texture</text><text class="t-small" x="667" y="130" text-anchor="middle">+ palette</text>
+  <rect class="green" x="600" y="148" width="135" height="60" rx="6"/><text class="t-name" x="667" y="170" text-anchor="middle">2 × frame</text><text class="t-small" x="667" y="188" text-anchor="middle">RGB565, dual port</text>
+  <path class="line" d="M575 100 H600 M575 120 H600 M575 175 H600"/>
+  <path class="line-a" d="M667 208 V250 H560"/><text class="t-small" x="610" y="244" text-anchor="middle">port 2: scan-out</text>
+  <rect class="box" x="420" y="230" width="140" height="40" rx="6"/><text class="t-name" x="490" y="255" text-anchor="middle">display / VGA</text>
+</svg>
+<bi>
+<p>和 TinyGPU 比，有三个结构性的变化：</p>
+<ol>
+<li><b>显示走第二个端口</b>：颜色缓冲是双口 RAM，一个口给渲染写，另一个口给显示读。显示和渲染<b>永远不会抢</b>，第 1 章那张总线时间图在这里整张都是绿的。</li>
+<li><b>命令端口</b>：GPU 不再自己从闪存读模型，而是由 CPU 通过 valid/ready 握手发命令：<code>TRI</code>（一个三角形）、<code>CLEAR</code>（清屏）、<code>SWAP</code>（等垂直同步后交换）。这是所有真实 GPU 的样子：CPU 写命令，GPU 执行。</li>
+<li><b>一个时钟一组像素的流水线</b>，而不是一个大状态机里的几十个状态。</li>
+</ol>
+||
+<p>Compared with TinyGPU there are three structural changes:</p>
+<ol>
+<li><b>Display uses the second port</b>: colour buffers are dual-port RAM, one port for rendering writes, the other for display reads. Display and rendering <b>never compete</b>: chapter 1's bus time map would be green from edge to edge here.</li>
+<li><b>A command port</b>: the GPU no longer reads a model from flash; the CPU sends commands over a valid/ready handshake: <code>TRI</code> (one triangle), <code>CLEAR</code>, and <code>SWAP</code> (swap at vertical sync). That is how every real GPU works: the CPU writes commands, the GPU executes them.</li>
+<li><b>A pipeline that takes a group of pixels every clock</b>, instead of dozens of states in one big state machine.</li>
+</ol>
+</bi>
+<!--@code fpga-gpu/rtl/gpu.v lines=19-53 fold="gpu.v 的端口¦The ports of gpu.v"-->
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪顶点变换留给 CPU¦Leave vertex transform to the CPU⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>第一阶段的 GPU 只做光栅化这一半：CPU 做变换、投影、逐顶点光照，发来的是屏幕坐标。</p>
+||
+<p>Stage 1 does only the raster half: the CPU transforms, projects and lights each vertex and sends screen coordinates.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>硬件简单一半，先把最难的光栅化做对、做快；CPU 端改场景非常灵活（任意多个物体、任意矩阵）。</p>
+||
+<p>Half the hardware: get the hard part, rasterisation, right and fast first; the CPU side stays flexible (any number of objects, any matrices).</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>CPU 每帧要算 2000 多个顶点。历史上正是这样：1996 年的 3dfx Voodoo 只做光栅化，1999 年的 GeForce 256 才把“变换和光照”搬进 GPU。第二阶段会这样做。</p>
+||
+<p>The CPU computes 2,000-odd vertices per frame. History went the same way: the 1996 3dfx Voodoo only rasterised; the 1999 GeForce 256 moved transform and lighting into the GPU. Stage 2 will do that.</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="setup"><span class="num">4.3</span>⟪三角形设置：亚像素、一个时钟的剔除、更快的除法¦Setup: subpixels, one-clock culling, a faster divide⟫</h2>
+<bi>
+<p>三角形设置的数学和 TinyGPU 一样（边函数、面积倒数、属性梯度，见第 1 章 1.13），实现上有四个改进：</p>
+<h3>⟪1. 亚像素坐标（12.4 定点）¦1. Subpixel coordinates (12.4 fixed point)⟫</h3>
+<p>TinyGPU 的屏幕坐标是整数像素，顶点每帧都会“跳”到最近的像素上，模型转动时边缘会抖。这里坐标带 4 位小数（1/16 像素），像素在中心 (x + 0.5, y + 0.5) 处采样，边函数在亚像素网格上精确计算。代价只是乘法器宽几位。</p>
+<h3>⟪2. 包围盒限制在屏幕内¦2. The bounding box is clamped to the screen⟫</h3>
+<p><code>clampx()</code> 把包围盒夹到 0…319 / 0…239。完全在屏幕外的三角形直接剔除；部分出屏的只画屏幕内的部分。第 1 章那个“出屏就卡死”的问题在这里不存在。</p>
+<h3>⟪3. 一个时钟剔除¦3. Culling in one clock⟫</h3>
+<p>背面（面积为负）、太小（面积 &lt; 1 像素）、完全出屏，这些判断全部在 <code>S_EDGE</code> 一个状态里完成。地球每帧 3968 个三角形里有约 2870 个被剔除，每个只花 1 个时钟。</p>
+<h3>⟪4. radix-16 除法器¦4. A radix-16 divider⟫</h3>
+<p>1/面积用恢复余数除法，每个时钟做 4 步（一个 <code>for</code> 循环展开成 4 级组合逻辑）：36 位商 9 个时钟。属性梯度的乘法直接用 <code>*</code>，综合时会映射到 DSP 硬核。</p>
+||
+<p>The maths of setup is TinyGPU's (edge functions, reciprocal area, attribute gradients; see chapter 1, 1.13). The implementation improves four things:</p>
+<h3>⟪1. 亚像素坐标（12.4 定点）¦1. Subpixel coordinates (12.4 fixed point)⟫</h3>
+<p>TinyGPU's screen coordinates are whole pixels, so every frame each vertex snaps to the nearest pixel and edges shimmer as the model turns. Here coordinates carry 4 fraction bits (1/16 pixel), pixels are sampled at their centres (x + 0.5, y + 0.5), and edge functions are exact on the subpixel grid. The cost is just a few more bits in the multipliers.</p>
+<h3>⟪2. 包围盒限制在屏幕内¦2. The bounding box is clamped to the screen⟫</h3>
+<p><code>clampx()</code> clamps the box to 0…319 / 0…239. Triangles entirely off screen are culled; partly visible ones are drawn only where they are on screen. Chapter 1's "hang when a triangle leaves the screen" cannot happen here.</p>
+<h3>⟪3. 一个时钟剔除¦3. Culling in one clock⟫</h3>
+<p>Back-facing (negative area), tiny (area below one pixel) and fully off-screen triangles are all rejected inside the single <code>S_EDGE</code> state. About 2,870 of the Earth's 3,968 triangles are culled every frame, at 1 clock each.</p>
+<h3>⟪4. radix-16 除法器¦4. A radix-16 divider⟫</h3>
+<p>1/area uses restoring division, 4 steps per clock (a <code>for</code> loop unrolled into 4 levels of logic): 36 quotient bits in 9 clocks. Gradient multiplies are written as plain <code>*</code> and map onto DSP blocks in synthesis.</p>
+</bi>
+<!--@code fpga-gpu/rtl/gpu.v lines=201-250-->
+
+<!-- ============================================================== -->
+<h2 id="raster"><span class="num">4.4</span>⟪光栅化：4 条通道、3 级流水线¦Rasterisation: 4 lanes, 3 pipeline stages⟫</h2>
+<bi>
+<p>每个时钟处理横向相邻的 4 个像素（4 条“通道”，lane）。第 i 条通道处理像素 px + i，它的边函数值和属性值就是当前值加 i 步：<code>le = ec + dEx · i</code>。这和“一步一步走 i 次”得到的结果完全相同，所以 4 通道版和 1 通道版画出的图逐像素一样（这正是验证方法）。</p>
+<p>每条通道是 3 级流水线：</p>
+<ul>
+<li><b>P1</b>：算边函数判断在不在三角形内；读这个像素的旧深度；读纹素。</li>
+<li><b>P2</b>：纹素索引查调色板，得到 RGB565 基色。</li>
+<li><b>P3</b>：深度测试；通过的话，基色乘以 Gouraud 亮度写进颜色缓冲，新深度写进深度缓冲。</li>
+</ul>
+<p>流水线满载时，每个时钟进 4 个像素、出 4 个像素。TinyGPU 原版一组 4 个像素要 81–161 个时钟，这里是 1 个。</p>
+||
+<p>Every clock handles 4 horizontally adjacent pixels (4 "lanes"). Lane i handles pixel px + i, and its edge and attribute values are the current values plus i steps: <code>le = ec + dEx · i</code>. That is exactly what stepping i times would give, so the 4-lane version draws pixel-identical images to the 1-lane version (which is how it was verified).</p>
+<p>Each lane is a 3-stage pipeline:</p>
+<ul>
+<li><b>P1</b>: evaluate the edges (inside or not), read the pixel's old depth, read the texel.</li>
+<li><b>P2</b>: look the texel index up in the palette to get the RGB565 base colour.</li>
+<li><b>P3</b>: depth test; on a pass, multiply the base colour by the Gouraud shade into the colour buffer and write the new depth.</li>
+</ul>
+<p>When the pipeline is full, 4 pixels go in and 4 come out every clock. The original TinyGPU needs 81–161 clocks for a group of 4; this needs 1.</p>
+</bi>
+<!--@code fpga-gpu/rtl/gpu.v lines=268-297-->
+<h3>⟪流水线冒险：为什么需要 S_DRAIN¦Pipeline hazards: why S_DRAIN exists⟫</h3>
+<bi>
+<p>P1 读深度，P3 写深度，中间隔了 2 个时钟。如果 P1 正在读的像素，恰好是 P3 正要写的像素，P1 就会读到旧值（“写后读”冒险），深度测试就错了。</p>
+<ul>
+<li><b>同一个三角形内</b>不会发生：一个三角形的每个像素只被访问一次。</li>
+<li><b>两个三角形之间</b>可能发生：下一个三角形的第一组像素，可能和上一个三角形最后一组重叠。</li>
+</ul>
+<p>解决办法最简单：每个三角形画完进入 <code>S_DRAIN</code>，等 2 个时钟让 P2、P3 走空再接下一个命令。代价是每个三角形多 3 个时钟。另一种做法是“前递”（forwarding）：比较 P1 和 P3 的地址，相同就直接用 P3 要写的值。那要 4 × 4 个地址比较器，对 1000 个三角形只能省 3000 个时钟，不值。</p>
+||
+<p>P1 reads depth and P3 writes depth two clocks later. If the pixel P1 is reading is the very one P3 is about to write, P1 gets the stale value (a read-after-write hazard) and the depth test goes wrong.</p>
+<ul>
+<li><b>Within one triangle</b> this cannot happen: each pixel of a triangle is visited once.</li>
+<li><b>Between two triangles</b> it can: the next triangle's first group may overlap the previous triangle's last one.</li>
+</ul>
+<p>The simplest fix: after each triangle, <code>S_DRAIN</code> waits 2 clocks for P2 and P3 to empty before taking the next command, costing 3 clocks per triangle. The alternative is forwarding: compare P1's and P3's addresses and use P3's value on a match. That needs 4 × 4 address comparators to save 3,000 clocks per 1,000 triangles: not worth it.</p>
+</bi>
+<h3>⟪内存分体：4 个像素怎么同时写¦Memory banking: how 4 pixels are written at once⟫</h3>
+<svg class="dia" viewBox="0 0 760 200" role="img" aria-label="banking">
+  <text class="t-small" x="20" y="22">one row of the frame buffer, banked by address mod 4</text>
+  <g class="t-mono-s">
+  <rect class="box2" x="20" y="34" width="56" height="34"/><text x="48" y="56" text-anchor="middle">b0</text>
+  <rect class="box2" x="76" y="34" width="56" height="34"/><text x="104" y="56" text-anchor="middle">b1</text>
+  <rect class="seg-r" x="132" y="34" width="56" height="34"/><text x="160" y="56" text-anchor="middle">b2</text>
+  <rect class="seg-r" x="188" y="34" width="56" height="34"/><text x="216" y="56" text-anchor="middle">b3</text>
+  <rect class="seg-r" x="244" y="34" width="56" height="34"/><text x="272" y="56" text-anchor="middle">b0</text>
+  <rect class="seg-r" x="300" y="34" width="56" height="34"/><text x="328" y="56" text-anchor="middle">b1</text>
+  <rect class="box2" x="356" y="34" width="56" height="34"/><text x="384" y="56" text-anchor="middle">b2</text>
+  <rect class="box2" x="412" y="34" width="56" height="34"/><text x="440" y="56" text-anchor="middle">b3</text>
+  </g>
+  <text class="t-small" x="216" y="86" text-anchor="middle">lanes 0–3 = pixels px … px+3 (px = 2 here)</text>
+  <path class="line" d="M160 68 L120 130 M216 68 L250 130 M272 68 L380 130 M328 68 L510 130"/>
+  <g class="t-name"><rect class="green" x="80" y="130" width="90" height="40" rx="6"/><text x="125" y="155" text-anchor="middle">bank 2</text>
+  <rect class="green" x="205" y="130" width="90" height="40" rx="6"/><text x="250" y="155" text-anchor="middle">bank 3</text>
+  <rect class="green" x="335" y="130" width="90" height="40" rx="6"/><text x="380" y="155" text-anchor="middle">bank 0</text>
+  <rect class="green" x="465" y="130" width="90" height="40" rx="6"/><text x="510" y="155" text-anchor="middle">bank 1</text></g>
+  <text class="t-small" x="600" y="140">4 consecutive pixels</text><text class="t-small" x="600" y="156">always hit 4 different</text><text class="t-small" x="600" y="172">banks: no conflict</text>
+  <text class="t-small" x="380" y="192" text-anchor="middle">the lane → bank mapping rotates with px, so a small 4 × 4 crossbar sits in front of the banks</text>
+</svg>
+<bi>
+<p>一块 FPGA 块 RAM 每个时钟每个端口只能读或写一个字。要一个时钟写 4 个像素，就把颜色缓冲和深度缓冲按“地址 mod 4”拆成 4 块（bank）：连续的 4 个像素一定落在 4 块不同的 RAM 里，互不冲突。清屏用 8 块，每个时钟清 8 个像素。</p>
+||
+<p>A block RAM port reads or writes one word per clock. To write 4 pixels per clock, the colour and depth buffers are split into 4 banks by address mod 4: any 4 consecutive pixels land in 4 different RAMs and never conflict. Clearing uses 8 banks and clears 8 pixels per clock.</p>
+</bi>
+
+<!-- ============================================================== -->
+<h2 id="reality"><span class="num">4.5</span>⟪离真 FPGA 还差什么¦What a real FPGA still needs⟫</h2>
+<bi>
+<p>Verilator 不关心一个数组每个时钟被读写多少次，综合工具关心。现在的 RTL 把每块存储写成一个普通数组，是一个“行为模型”。要综合，需要把下面这张表变成显式的 RAM 实例：</p>
+||
+<p>Verilator does not care how many times per clock an array is read or written; a synthesis tool does. The current RTL writes each memory as a plain array, a behavioural model. For synthesis, this table has to become explicit RAM instances:</p>
+</bi>
+<div class="tw"><table>
+<tr><th>⟪存储¦Memory⟫</th><th>⟪每个时钟的访问¦Accesses per clock⟫</th><th>⟪做法¦How to build it⟫</th></tr>
+<tr><td>⟪深度¦Depth⟫</td><td>⟪4 读（P1）+ 4 写（P3）¦4 reads (P1) + 4 writes (P3)⟫</td><td>⟪4 个 bank，每个双口 RAM 一口读一口写 ✓¦4 banks, each dual-port RAM with one read and one write port ✓⟫</td></tr>
+<tr><td>⟪颜色（后缓冲）¦Colour (back)⟫</td><td>⟪4 写 + 显示读前缓冲¦4 writes + display reads the front buffer⟫</td><td>⟪4 个 bank × 2 块缓冲；写口给渲染，读口给显示 ✓¦4 banks × 2 buffers; write port for rendering, read port for display ✓⟫</td></tr>
+<tr><td>⟪纹理¦Texture⟫</td><td>⟪4 个任意地址的读¦4 reads at arbitrary addresses⟫</td><td>⟪要 4 个读口：存 2 份双口 RAM（多 64 KB），或者加纹理缓存¦Needs 4 read ports: 2 copies of a dual-port RAM (64 KB more) or a texture cache⟫</td></tr>
+<tr><td>⟪调色板¦Palette⟫</td><td>⟪4 读¦4 reads⟫</td><td>⟪只有 512 字节，复制 4 份放进查找表 RAM¦Only 512 bytes: 4 copies in LUT RAM⟫</td></tr>
+</table></div>
+<bi>
+<p>纹理存 2 份以后，总共约 578 KB，接近这颗 FPGA 块 RAM 的上限。这就是下一步真正上板时最先要面对的取舍：是继续存两份纹理，还是写一个纹理缓存，还是把深度降到 12 位。</p>
+||
+<p>With two texture copies the total is about 578 KB, close to this FPGA's block RAM limit. That is the first tradeoff a real board will force: keep two texture copies, write a texture cache, or drop depth to 12 bits.</p>
+</bi>
+
+<!-- ============================================================== -->
+<h2 id="shade"><span class="num">4.6</span>⟪颜色、光照、深度¦Colour, lighting, depth⟫</h2>
+<bi>
+<ul>
+<li><b>Gouraud 着色</b>：CPU 给每个顶点算一个亮度（0–255），GPU 在三角形内线性插值，P3 用 <code>shade565()</code> 把基色的 R、G、B 各乘以 (亮度 + 1)/256。地球上的晨昏线就是这样来的。TinyGPU 的纹理模式完全没有光照。</li>
+<li><b>深度用 1/w</b>：CPU 发来的 z 是 (1/near − 1/w) / (1/near − 1/far)。1/w 在屏幕空间里是线性的，所以 GPU 线性插值它是<b>正确</b>的，精度也集中在近处。</li>
+<li><b>纹理仍是仿射的</b>：u、v 线性插值，大三角形上会有透视变形（第 1 章 1.13 的取舍）。正确做法要每像素一次除法；4 条通道就是 4 个除法器，放在第二阶段。</li>
+</ul>
+||
+<ul>
+<li><b>Gouraud shading</b>: the CPU computes one brightness per vertex (0–255), the GPU interpolates it across the triangle, and P3's <code>shade565()</code> multiplies R, G and B of the base colour by (shade + 1)/256. That gives the Earth its day/night terminator. TinyGPU's textured mode has no lighting at all.</li>
+<li><b>Depth as 1/w</b>: the CPU sends z = (1/near − 1/w) / (1/near − 1/far). 1/w is linear in screen space, so interpolating it linearly is <b>correct</b>, and precision is concentrated near the camera.</li>
+<li><b>Texture is still affine</b>: u and v are interpolated linearly, so large triangles warp under perspective (chapter 1's 1.13 tradeoff). The correct way needs a division per pixel; with 4 lanes that is 4 dividers, left for stage 2.</li>
+</ul>
+</bi>
+
+<!-- ============================================================== -->
+<h2 id="perf"><span class="num">4.7</span>⟪性能：三步从 235 到 925 帧¦Performance: 235 → 925 fps in three steps⟫</h2>
+<div class="tw"><table>
+<tr><th>⟪步骤¦Step⟫</th><th class="r">⟪每帧时钟¦Clocks per frame⟫</th><th class="r">⟪50 MHz 下帧率¦fps at 50 MHz⟫</th></tr>
+<tr><td>⟪第一版：1 像素/时钟，33 时钟除法¦First version: 1 pixel/clock, 33-clock divide⟫</td><td class="r">212,614</td><td class="r">235</td></tr>
+<tr><td>⟪清屏 8 像素/时钟（8 个 bank）、radix-16 除法、1 时钟剔除¦Clear 8 pixels/clock (8 banks), radix-16 divide, 1-clock cull⟫</td><td class="r">115,118</td><td class="r">434</td></tr>
+<tr class="hl"><td>⟪光栅化 4 像素/时钟（4 个 bank）¦Raster 4 pixels/clock (4 banks)⟫</td><td class="r">54,062</td><td class="r">925</td></tr>
+</table></div>
+<bi>
+<p>每一步都录下 30 帧，和第一版逐像素比对，全部相同。剩下的约 5.4 万个时钟大致是：清屏 9.6k，被剔除的三角形约 8.6k，要画的三角形的设置约 17.5k，光栅化约 18k。<b>设置现在和光栅化一样贵了</b>：下一个大的提升是让下一个三角形的设置和当前三角形的光栅化同时进行（两级三角形流水线）。</p>
+||
+<p>Each step recorded 30 frames and compared them pixel by pixel with the first version: all identical. The remaining ~54k clocks split roughly into clearing 9.6k, culled triangles ~8.6k, setup of drawn triangles ~17.5k, and rasterisation ~18k. <b>Setup now costs as much as rasterising</b>: the next big win is to set up the next triangle while the current one rasterises (a two-stage triangle pipeline).</p>
+</bi>
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪4 条通道，而不是 1 条或 16 条¦4 lanes, not 1 or 16⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>每时钟 4 个像素，4 个 bank。</p>
+||
+<p>4 pixels per clock, 4 banks.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>光栅化时间约 4 倍缩短；4 是 320 的约数，bank 映射简单。</p>
+||
+<p>About 4× less raster time; 4 divides 320, so bank mapping stays simple.</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>边函数和属性逻辑复制 4 份；三角形边缘的组利用率下降（地球的小三角形平均只有约 21 个像素）。光栅化已经不是瓶颈，再加通道收益很小。</p>
+||
+<p>Edge and attribute logic copied 4 times; groups along triangle edges are less full (the Earth's small triangles average about 21 pixels). Rasterising is no longer the bottleneck, so more lanes would buy little.</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="sim"><span class="num">4.8</span>⟪仿真技巧：跳过空闲时钟¦A simulation trick: skip idle clocks⟫</h2>
+<bi>
+<p>50 MHz 的 GPU 画一帧只要约 5.4 万个时钟，剩下的时间都在等垂直同步。仿真时如果老老实实地模拟这些空闲时钟，就会白白浪费时间。主机程序（<code>sim/main.cpp</code>）的做法是：GPU 一进入 <code>SWAP</code> 等待，就立刻给它一个 vsync，然后去显示这一帧。GPU 自己统计忙碌的时钟数（<code>stat_cycles</code>），那才是真硬件上的帧时间。所以窗口里能看到 120 帧/秒，而标题栏显示的是硬件帧率。</p>
+||
+<p>At 50 MHz the GPU needs only ~54k clocks per frame and spends the rest waiting for vsync. Simulating all those idle clocks would be wasted effort. The host (<code>sim/main.cpp</code>) gives the GPU a vsync as soon as it starts waiting in <code>SWAP</code>, then shows the frame. The GPU counts its own busy clocks (<code>stat_cycles</code>), and that is the frame time on real hardware. So the window shows 120 fps while the title bar reports the hardware frame rate.</p>
+</bi>
+<pre data-lang="sh">cd fpga-gpu
+./build.sh
+./obj_dir/fpga_gpu              # arrows rotate, Z / X zoom, Esc quits
+./obj_dir/fpga_gpu -frames 60   # headless: frame_NNN.ppm every 20 frames + statistics</pre>
+
+<!-- ============================================================== -->
+<h2 id="compare"><span class="num">4.9</span>⟪两颗 GPU 对照¦The two GPUs side by side⟫</h2>
+<div class="tw"><table>
+<tr><th></th><th>TinyGPU v2 ⟪（改造后）¦(modified)⟫</th><th>⟪本章的 GPU¦This chapter's GPU⟫</th></tr>
+<tr><td>⟪地球三角形数¦Earth triangles⟫</td><td>1368</td><td>3968</td></tr>
+<tr><td>⟪硬件帧率¦Frame rate on hardware⟫</td><td>⟪9.7 帧/秒（25 MHz）¦9.7 fps (25 MHz)⟫</td><td>⟪约 925 帧/秒（50 MHz，每帧 5.4 万时钟）¦~925 fps (50 MHz, 54k clocks per frame)⟫</td></tr>
+<tr><td>⟪颜色¦Colours⟫</td><td>⟪64（调色板挑 16）¦64 (palette picks 16)⟫</td><td>65,536 (RGB565)</td></tr>
+<tr><td>⟪光照¦Lighting⟫</td><td>⟪纯色模式平面着色；纹理模式没有¦flat shading in flat mode; none when textured⟫</td><td>⟪逐顶点 Gouraud，有晨昏线¦per-vertex Gouraud, day/night terminator⟫</td></tr>
+<tr><td>⟪深度¦Depth⟫</td><td>⟪8 bit¦8 bits⟫</td><td>⟪16 bit，1/w¦16 bits, 1/w⟫</td></tr>
+<tr><td>⟪坐标¦Coordinates⟫</td><td>⟪整数像素¦whole pixels⟫</td><td>⟪1/16 亚像素¦1/16 subpixel⟫</td></tr>
+<tr><td>⟪出屏¦Off-screen⟫</td><td>⟪卡死¦hangs⟫</td><td>⟪安全（包围盒限制）¦safe (clamped box)⟫</td></tr>
+<tr><td>⟪显存¦Memory⟫</td><td>⟪片外 QSPI，4 bit 共享总线¦external QSPI, shared 4-bit bus⟫</td><td>⟪片内双口 RAM，显示独占一个口¦on-chip dual-port RAM, display has its own port⟫</td></tr>
+<tr><td>⟪每 4 个像素¦Per 4 pixels⟫</td><td>⟪81–161 时钟（原版）¦81–161 clocks (original)⟫</td><td>⟪1 时钟¦1 clock⟫</td></tr>
+<tr><td>⟪顶点变换¦Vertex transform⟫</td><td>⟪硬件¦hardware⟫</td><td>⟪CPU（第二阶段移进硬件）¦CPU (moves to hardware in stage 2)⟫</td></tr>
+</table></div>
+
+<h2 id="next"><span class="num">4.10</span>⟪下一步¦What's next⟫</h2>
+<bi>
+<ol>
+<li><b>两级三角形流水线</b>：设置和光栅化同时进行（预计再快近一倍）。</li>
+<li><b>顶点变换和光照进硬件</b>：用 DSP 做 4×4 矩阵乘法，每时钟一个顶点分量。</li>
+<li><b>透视校正纹理</b>：插值 u/w、v/w、1/w，每条通道一个倒数单元（可以用查表 + 一次牛顿迭代代替除法器）。</li>
+<li><b>近平面裁剪</b>：现在 CPU 把坐标夹在 ±2000 像素以内，摄像机穿进模型时会出错。</li>
+<li><b>综合和上板</b>：把 4.5 节的表变成显式的 RAM 实例，看时序能不能到 50 MHz。</li>
+</ol>
+||
+<ol>
+<li><b>Two-stage triangle pipeline</b>: set up the next triangle while the current one rasterises (expected to nearly double the speed again).</li>
+<li><b>Transform and lighting in hardware</b>: 4×4 matrix multiplies on DSP blocks, one vertex component per clock.</li>
+<li><b>Perspective-correct texturing</b>: interpolate u/w, v/w and 1/w, with a reciprocal unit per lane (a lookup table plus one Newton step can replace a divider).</li>
+<li><b>Near-plane clipping</b>: the CPU currently clamps coordinates to ±2000 pixels, which breaks when the camera enters the model.</li>
+<li><b>Synthesis and a real board</b>: turn section 4.5's table into explicit RAM instances and see whether timing closes at 50 MHz.</li>
+</ol>
+</bi>

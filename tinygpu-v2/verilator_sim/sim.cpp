@@ -67,7 +67,8 @@ struct QspiDevice {
     int classify() const {
         bool rd = cmd == 0x0B, wr = cmd == 0x02;
         uint64_t len = nib;
-        if (addr >= 153600) return rd ? (addr < 153600 + 32768 ? 8 : 7) : 9;  // texture first, then triangles
+        // texture and triangles both live above 153600: a texel read is 2 nibbles, a triangle 44 or 56
+        if (addr >= 153600) return rd ? (len < 16 ? 8 : 7) : 9;
         if (addr >= 76800) { if (wr && len > 100000) return 2; return rd ? 3 : 4; }
         if (rd && len >= 300) return 0;
         if (wr && len >= 300) return 1;

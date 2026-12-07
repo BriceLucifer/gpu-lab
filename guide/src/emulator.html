@@ -1,0 +1,417 @@
+<!--meta
+title_zh: 从零手写 TinyGPU 仿真器
+title_en: Write the emulator from scratch
+desc_zh: 6 步，用 Verilator 和约 300 行 C++ 让一颗真实流片的 GPU 在电脑上跑起来：时钟、VGA、QSPI 闪存与内存、时序修复、手柄。
+desc_en: Six steps, Verilator and about 300 lines of C++ to run a taped-out GPU on your laptop: clock, VGA, QSPI flash and RAM, a timing fix, the gamepad.
+scripts: widgets.js
+-->
+<p class="kicker">⟪第 2 章 · 动手¦Chapter 2 · Build it⟫</p>
+<h1>⟪从零手写 TinyGPU 仿真器¦Write the emulator from scratch⟫</h1>
+<bi>
+<p class="lead">用 Verilator 把 GPU 的 Verilog 源码变成 C++，再用大约 300 行 C++ 扮演它周围的闪存、内存、显示器和手柄，在 Mac 上看它渲染 3D 模型。一共 6 步，每一步都能编译运行，都有一个能用数字验证的检查点。</p>
+||
+<p class="lead">Verilator turns the GPU's Verilog into C++; about 300 lines of our own C++ then play the flash, the RAM, the monitor and the gamepad around it, and the chip renders 3D models on a Mac. Six steps, each one compiles and runs, each one ends with a checkpoint you can verify with a number.</p>
+</bi>
+<div class="grid2">
+<figure><img class="px" src="img/earth.png" alt="textured earth" width="640" height="480"><figcaption>⟪960 个三角形、带纹理的地球（原版硬件）¦960-triangle textured Earth (original hardware)⟫</figcaption></figure>
+<figure><img class="px" src="img/globe.gif" alt="spinning Blue Marble globe" width="320" height="240"><figcaption>⟪第 6 步完成后：1368 个三角形的 NASA Blue Marble 地球在转（改造后的硬件，约 10 帧/秒）¦After step 6: a 1368-triangle NASA Blue Marble globe spinning (modified hardware, about 10 fps)⟫</figcaption></figure>
+</div>
+
+<h2 id="goal"><span class="num">2.0</span>⟪核心思想：GPU 只认引脚¦The one idea: the GPU only sees its pins⟫</h2>
+<bi>
+<p>整个教程只有一个核心思想：<b>芯片只认引脚</b>。它不知道外面连的是真的闪存芯片还是一段 C++，只要引脚上的电平按协议变化就行。所以写仿真器，就是站在引脚的另一头，按数据手册规定的协议，扮演每一个外围芯片。</p>
+<p>这和“写一个 GPU 模拟器”很不一样：我们不去理解 GPU 内部，也不用 C++ 重写它的算法。Verilator 会把真正的硬件代码一个时钟一个时钟地跑起来，我们只负责它外面的世界。好处是结果和真芯片一致（只要外围模型正确），坏处是慢：每秒只能模拟约 700–800 万个时钟，是真芯片的三分之一。</p>
+||
+<p>The whole tutorial rests on one idea: <b>a chip only sees its pins</b>. It cannot tell whether a real flash chip or a piece of C++ sits on the other side, as long as the levels on the pins follow the protocol. Writing the emulator means standing at the other end of the pins and playing every peripheral chip by its datasheet.</p>
+<p>That is very different from "writing a GPU emulator": we never try to understand the GPU's insides or rewrite its algorithms in C++. Verilator runs the real hardware description clock by clock; we only provide the world around it. The upside is that the result matches the real chip (as long as our peripherals are right). The downside is speed: about 7–8 million clocks per second, a third of the real chip.</p>
+</bi>
+<svg class="dia" viewBox="0 0 760 200" role="img" aria-label="emulator structure">
+  <rect class="dash" x="200" y="16" width="360" height="168" rx="12"/><text class="t-small" x="380" y="34" text-anchor="middle">Verilator: generated C++ class, runs the real Verilog</text>
+  <rect class="accent" x="250" y="50" width="260" height="110" rx="10"/><text class="t-title" x="380" y="96" text-anchor="middle">Vtt_um_pongsagon_tinygpu_v2</text><text class="t-mono-s" x="380" y="118" text-anchor="middle">top->clk, ui_in, uio_in → eval() → uo_out, uio_out</text>
+  <rect class="amber" x="20" y="30" width="150" height="62" rx="8"/><text class="t-name" x="95" y="56" text-anchor="middle">QspiDevice flash</text><text class="t-small" x="95" y="76" text-anchor="middle">step 3 · ~90 lines</text>
+  <rect class="amber" x="20" y="110" width="150" height="62" rx="8"/><text class="t-name" x="95" y="136" text-anchor="middle">QspiDevice ram</text><text class="t-small" x="95" y="156" text-anchor="middle">step 4 · +50 lines</text>
+  <rect class="green" x="590" y="30" width="150" height="62" rx="8"/><text class="t-name" x="665" y="56" text-anchor="middle">VGA → SDL window</text><text class="t-small" x="665" y="76" text-anchor="middle">step 2 · ~40 lines</text>
+  <rect class="violet" x="590" y="110" width="150" height="62" rx="8"/><text class="t-name" x="665" y="136" text-anchor="middle">keyboard → SNES pad</text><text class="t-small" x="665" y="156" text-anchor="middle">step 6 · ~30 lines</text>
+  <path class="line-a" d="M170 61 H250 M170 141 H250"/><text class="t-mono-s" x="210" y="54" text-anchor="middle">uio</text><text class="t-mono-s" x="210" y="134" text-anchor="middle">uio</text>
+  <path class="line-a" d="M510 70 H590"/><text class="t-mono-s" x="550" y="63" text-anchor="middle">uo_out</text>
+  <path class="line-a" d="M590 141 H510"/><text class="t-mono-s" x="550" y="134" text-anchor="middle">ui_in</text>
+</svg>
+<div class="tw"><table class="steps-tbl">
+<tr><th>⟪步骤¦Step⟫</th><th>⟪加什么¦What you add⟫</th><th>⟪检查点¦Checkpoint⟫</th></tr>
+<tr><td>1</td><td>⟪实例化 GPU、时钟、复位¦Instantiate the GPU, clock, reset⟫</td><td>⟪数到 2500 行、4 帧，和理论值一致¦Counts 2500 lines and 4 frames, matching the theory⟫</td></tr>
+<tr><td>2</td><td>⟪VGA 显示（SDL 窗口）¦VGA display (SDL window)⟫</td><td>⟪一个黑窗口（还没有内存，黑是对的）¦A black window (no memory yet, black is correct)⟫</td></tr>
+<tr><td>3</td><td>⟪QSPI 闪存模型¦QSPI flash model⟫</td><td>⟪日志里出现 EBh 读命令¦The log shows an EBh read command⟫</td></tr>
+<tr><td>4</td><td>⟪QSPI 内存模型¦QSPI RAM model⟫</td><td>⟪内存读写出现了，屏幕还是黑的¦RAM reads and writes appear, the screen is still black⟫</td></tr>
+<tr><td>5</td><td>⟪时序修复 + 无窗口模式¦Timing fix + headless mode⟫</td><td>⟪闪存读 10913 次，茶壶出现¦10913 flash reads, the teapot appears⟫</td></tr>
+<tr><td>6</td><td>⟪手柄、截图、平滑、测速¦Gamepad, screenshots, smoothing, speed⟫</td><td>⟪画面和完整版仿真器逐字节相同¦Frames byte-identical to the full simulator⟫</td></tr>
+</table></div>
+
+<h2 id="setup"><span class="num">2.1</span>⟪环境准备¦Setup⟫</h2>
+<pre data-lang="sh">brew install verilator sdl2 uv     # Verilator 5.x, SDL2, uv (Python runner for the tools)
+git clone https://github.com/BriceLucifer/gpu-lab.git linear-gpu-lab
+cd linear-gpu-lab</pre>
+<bi>
+<p>Linux 上用发行版的 <code>verilator</code>（5.x）和 <code>libsdl2-dev</code> 也可以。仓库里和本章有关的部分：</p>
+||
+<p>On Linux, your distribution's <code>verilator</code> (5.x) and <code>libsdl2-dev</code> work too. The parts of the repository this chapter uses:</p>
+</bi>
+<pre data-lang="text">linear-gpu-lab/
+├── tinygpu-v2/
+│   ├── src/                 the GPU's Verilog (what Verilator compiles)
+│   ├── 3Dmodels/            model files = flash images
+│   └── verilator_sim/       the finished simulator (sim.cpp), for comparison
+└── guide/steps/             step1.cpp … step6.cpp + build.sh (reference code for every step)</pre>
+<div class="check"><span class="callout-h">⟪怎么学¦How to work through it⟫</span>
+<bi>
+<p>建一个自己的文件夹，比如 <code>linear-gpu-lab/my-emu/</code>，把 <code>guide/steps/build.sh</code> 复制进去，把里面的 <code>SRC=../../tinygpu-v2/src</code> 改成 <code>SRC=../tinygpu-v2/src</code>；代码里默认模型路径的 <code>../../</code> 也改成 <code>../</code>。然后每一步自己敲代码，卡住了再展开参考代码。每一步的“改动”框只显示相对上一步的变化。</p>
+||
+<p>Make your own folder, for example <code>linear-gpu-lab/my-emu/</code>, copy <code>guide/steps/build.sh</code> into it and change <code>SRC=../../tinygpu-v2/src</code> to <code>SRC=../tinygpu-v2/src</code>; change <code>../../</code> to <code>../</code> in the default model path inside the code as well. Then type each step yourself and open the reference code only when stuck. The "changes" box of each step shows only what differs from the step before.</p>
+</bi></div>
+
+<h2 id="verilator"><span class="num">2.2</span>⟪Verilator 是怎么回事¦How Verilator works⟫</h2>
+<bi>
+<p>Verilator 把 Verilog 翻译成 C++。顶层模块 <code>tt_um_pongsagon_tinygpu_v2</code> 变成一个类 <code>Vtt_um_pongsagon_tinygpu_v2</code>：</p>
+<ul>
+<li><b>每个端口是一个成员变量</b>。<code>input wire [7:0] ui_in</code> 变成 <code>top-&gt;ui_in</code>，给它赋值就相当于给芯片引脚加电平。output 端口只能读。</li>
+<li><b><code>eval()</code> 让电路算一次</b>。改了输入（包括时钟）后调用 <code>eval()</code>：组合逻辑重新计算；如果时钟出现了上升沿，所有 <code>always @(posedge clk)</code> 块执行一次。</li>
+<li><b>一个时钟周期 = 两次 eval</b>：<code>clk=1; eval();</code> 是上升沿，<code>clk=0; eval();</code> 是下降沿。这个设计用到了下降沿（QSPI 控制器在下降沿采样，SCK = <code>!clk</code>），所以两次都要。</li>
+</ul>
+||
+<p>Verilator translates Verilog into C++. The top module <code>tt_um_pongsagon_tinygpu_v2</code> becomes a class <code>Vtt_um_pongsagon_tinygpu_v2</code>:</p>
+<ul>
+<li><b>Every port is a member variable.</b> <code>input wire [7:0] ui_in</code> becomes <code>top-&gt;ui_in</code>; assigning it is like driving the chip's pins. Outputs are read-only.</li>
+<li><b><code>eval()</code> settles the circuit once.</b> After changing inputs (the clock included), call <code>eval()</code>: combinational logic is recomputed, and if the clock rose, every <code>always @(posedge clk)</code> block runs once.</li>
+<li><b>One clock cycle = two evals</b>: <code>clk=1; eval();</code> is the rising edge, <code>clk=0; eval();</code> the falling edge. This design uses the falling edge (the QSPI controller samples on it, and SCK = <code>!clk</code>), so both are needed.</li>
+</ul>
+</bi>
+<!--@code guide/steps/build.sh-->
+<div class="tw"><table>
+<tr><th>⟪参数¦Flag⟫</th><th>⟪意思¦Meaning⟫</th></tr>
+<tr><td><code>-cc --exe --build</code></td><td>⟪生成 C++，连同你的 main 一起编译成可执行文件¦Generate C++ and compile it with your main into an executable⟫</td></tr>
+<tr><td><code>-O3 --x-assign fast --x-initial fast</code></td><td>⟪为速度优化；未初始化的寄存器（Verilog 里的 X）按最快的方式处理¦Optimise for speed; uninitialised registers (X in Verilog) are handled the fastest way⟫</td></tr>
+<tr><td><code>-Wno-fatal -Wno-WIDTH …</code></td><td>⟪原作者代码里有大量故意的位宽不一致，不让警告中断编译¦The original code has many intentional width mismatches; don't let warnings stop the build⟫</td></tr>
+<tr><td><code>--top-module</code></td><td>⟪指定顶层模块¦Which module is the top⟫</td></tr>
+<tr><td><code>-CFLAGS / -LDFLAGS</code></td><td>⟪SDL2 的头文件和库在哪里¦Where SDL2's headers and libraries are⟫</td></tr>
+</table></div>
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪Verilator，而不是事件驱动仿真器¦Verilator instead of an event-driven simulator⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>用 Verilator（周期式、编译成 C++），而不是 Icarus Verilog 这类事件驱动的仿真器。</p>
+||
+<p>Verilator (cycle-based, compiled to C++) rather than an event-driven simulator such as Icarus Verilog.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>快 10–100 倍：一秒约 18 个 VGA 帧，能实时看到画面；外围模型直接用 C++ 写，能开 SDL 窗口。</p>
+||
+<p>10–100× faster: about 18 VGA frames per second, fast enough to watch; peripherals are plain C++ and can open an SDL window.</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>只支持可综合的 Verilog 子集，没有 <code>#延迟</code>，X 和 Z 被当作 0/1。信号传播延迟要我们在 C++ 里自己建模（第 5 步就会遇到）。</p>
+||
+<p>Synthesisable Verilog only: no <code>#delays</code>, X and Z become 0/1. Propagation delays must be modelled in our C++ (you will meet that in step 5).</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="s1"><span class="num">2.3</span>⟪第 1 步：时钟与复位¦Step 1: clock and reset⟫</h2>
+<bi>
+<p>先只做最小的事：创建 GPU、复位、跑 200 万个周期，同时数 VGA 的行同步（HSync）和场同步（VSync）脉冲。看 <code>src/vga.v</code>：一行 800 个时钟，一帧 525 行，同步信号低电平有效。</p>
+<p>引脚是按位打包的：<code>uo_out</code> 的第 7 位是 HSync，第 3 位是 VSync，用 <code>&amp; 0x80</code>、<code>&amp; 0x08</code> 取出来。数下降沿（从 1 变 0 的那一刻）就是数脉冲个数。</p>
+||
+<p>Start with the smallest thing: create the GPU, reset it, run 2 million cycles, and count the VGA horizontal (HSync) and vertical (VSync) sync pulses. From <code>src/vga.v</code>: 800 clocks per line, 525 lines per frame, sync pulses active low.</p>
+<p>Pins are packed into bits: bit 7 of <code>uo_out</code> is HSync, bit 3 is VSync; <code>&amp; 0x80</code> and <code>&amp; 0x08</code> pick them out. Counting falling edges (the moment a 1 becomes 0) counts pulses.</p>
+</bi>
+<!--@code guide/steps/step1.cpp-->
+<pre data-lang="sh">cd my-emu && ./build.sh step1.cpp && ./obj_step1/sim</pre>
+<div class="check"><span class="callout-h">⟪检查点¦Checkpoint⟫</span>
+<bi>
+<p>输出 <code>2000000 cycles -&gt; 2500 lines, 4 frames</code>。2500 = 2000000 ÷ 800。帧数是 4，因为第一个 VSync 在第 490 行，200 万个周期只够 4 次。数字对上，说明时钟、复位和你对引脚的理解都没问题。</p>
+||
+<p>Prints <code>2000000 cycles -&gt; 2500 lines, 4 frames</code>. 2500 = 2000000 ÷ 800. Four frames because the first VSync is at line 490, and 2 million cycles only reach it 4 times. When the numbers match, the clock, the reset and your reading of the pins are all right.</p>
+</bi></div>
+
+<!-- ============================================================== -->
+<h2 id="s2"><span class="num">2.4</span>⟪第 2 步：VGA 显示¦Step 2: the VGA display⟫</h2>
+<bi>
+<p>颜色在 <code>uo_out</code> 里，每个通道 2 位：<code>{HS, B0, G0, R0, VS, B1, G1, R1}</code>。高位（R1）在低 4 位，低位（R0）在高 4 位，所以红色 = <code>(bit0 &lt;&lt; 1) | bit4</code>。2 位能表示 0–3，乘以 85 就是 0–255。</p>
+<p>怎么知道当前是屏幕上的哪个像素？真显示器靠 HSync/VSync 对齐。我们取个巧：<code>vga.v</code> 的计数器复位时清零，每个上升沿加 1，我们在 C++ 里用同样的规则数，两边就一直同步，不需要额外的引脚。</p>
+<p>这个设计只用 640×480 画面左上角的 320×240，所以只收集这一块，让 SDL 放大 3 倍显示。每一帧画完（扫描线刚离开图像区域，<code>vy == 240</code>）刷新一次窗口。</p>
+||
+<p>Colour is in <code>uo_out</code>, 2 bits per channel: <code>{HS, B0, G0, R0, VS, B1, G1, R1}</code>. The high bit (R1) is in the low nibble and the low bit (R0) in the high nibble, so red = <code>(bit0 &lt;&lt; 1) | bit4</code>. Two bits give 0–3; times 85 gives 0–255.</p>
+<p>How do we know which screen pixel is being sent? A real monitor locks onto HSync/VSync. We cheat a little: the counters in <code>vga.v</code> reset to zero and step on every rising edge, so counting the same way in C++ keeps both sides in step without any extra pin.</p>
+<p>The design only uses the 320×240 top-left corner of the 640×480 picture, so we collect just that and let SDL scale it 3×. The window is refreshed once per frame, when the beam has just left the image (<code>vy == 240</code>).</p>
+</bi>
+<!--@diff guide/steps/step1.cpp guide/steps/step2.cpp fold="相对第 1 步的改动¦Changes from step 1" open-->
+<!--@code guide/steps/step2.cpp fold="第 2 步完整代码¦Step 2, full code"-->
+<div class="check"><span class="callout-h">⟪检查点¦Checkpoint⟫</span>
+<bi>
+<p>弹出一个全黑的窗口，按 Q 退出。黑是对的：GPU 要从内存读像素，可我们还没有内存，它读到的全是 0，而颜色 0 是黑色。</p>
+||
+<p>A completely black window appears; Q quits. Black is correct: the GPU reads pixels from memory, we have no memory yet, it reads zeros, and colour 0 is black.</p>
+</bi></div>
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪镜像计数器，而不是解码同步信号¦Mirror the counters instead of decoding sync⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>C++ 里自己数 x、y，和 <code>vga.v</code> 的规则一模一样。</p>
+||
+<p>Count x and y in C++, with exactly the rules of <code>vga.v</code>.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>3 行代码；不需要实现显示器的锁相逻辑。</p>
+||
+<p>Three lines of code; no monitor-style sync locking.</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>依赖“两边同时复位”这个假设。如果改了 <code>vga.v</code> 的时序，仿真器也要跟着改；真显示器则会自己适应。</p>
+||
+<p>Relies on both sides leaving reset together. Change the timing in <code>vga.v</code> and the emulator must change too, where a real monitor would adapt.</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="s3"><span class="num">2.5</span>⟪第 3 步：QSPI 闪存¦Step 3: the QSPI flash⟫</h2>
+<h3>⟪QSPI 是什么¦What QSPI is⟫</h3>
+<bi>
+<p>SPI 是只用几根线的串行协议：一根片选 CS#（低电平 = 选中这颗芯片）、一根时钟 SCK，再加数据线。QSPI 是“四线”版本：数据线有 IO0–IO3 四根，每个时钟传 4 bit（半个字节，叫一个 nibble）。TinyGPU 的 8 根 uio 引脚全接在 QSPI 转接板上，板上的一颗闪存和两颗内存共用 SCK 和 IO0–IO3，各有一根片选：</p>
+||
+<p>SPI is a serial protocol on very few wires: a chip select CS# (low = this chip is addressed), a clock SCK, and data lines. QSPI is the "quad" version: four data lines IO0–IO3, 4 bits (half a byte, one nibble) per clock. All 8 uio pins of TinyGPU go to the QSPI board, where one flash and two RAM chips share SCK and IO0–IO3, each with its own chip select:</p>
+</bi>
+<div class="tw"><table>
+<tr><th>⟪引脚¦Pin⟫</th><td>uio[0]</td><td>uio[1]</td><td>uio[2]</td><td>uio[3]</td><td>uio[4]</td><td>uio[5]</td><td>uio[6]</td><td>uio[7]</td></tr>
+<tr><th>⟪功能¦Use⟫</th><td>⟪闪存 CS#¦flash CS#⟫</td><td>IO0</td><td>IO1</td><td>SCK</td><td>IO2</td><td>IO3</td><td>⟪内存 A CS#¦RAM A CS#⟫</td><td>⟪内存 B CS#¦RAM B CS#⟫</td></tr>
+</table></div>
+<h3>⟪时序：谁在哪个边沿做什么¦Timing: who does what on which edge⟫</h3>
+<bi>
+<p><code>spi_flash_controller.v</code> 里写着 <code>assign spi_clk_out = !clk &amp;&amp; (fsm_state &gt; 0);</code>：SCK 是系统时钟取反，SCK 的上升沿发生在 clk 的下降沿。按 SPI 的惯例：</p>
+<ul>
+<li><b>SCK 上升沿</b>：芯片采样 IO 线上的命令、地址、写数据 → 我们的 <code>rise()</code></li>
+<li><b>SCK 下降沿</b>：芯片把要读出的数据放到 IO 线上 → 我们的 <code>fall()</code></li>
+</ul>
+<p>所以每次 <code>eval()</code> 之后调用一次 <code>handle_pins()</code>：比较 SCK 和片选的新旧值找出边沿，让芯片模型响应，再把它要输出的 4 bit 放回 <code>uio_in</code>。</p>
+<h3>⟪闪存模型 = 一个状态机¦The flash model is a state machine⟫</h3>
+<p>一次读事务的阶段是 命令 → 地址 → 空拍 → 数据。用 <code>phase</code> 记录当前阶段，用 <code>count</code> 数这个阶段已经过了几拍：</p>
+<ul>
+<li><b>CMD</b>：每拍从 IO0 收 1 bit，收满 8 bit。如果是 <code>0xEB</code>（快速四线读），进入 ADDR。</li>
+<li><b>ADDR</b>：每拍收 4 bit，6 拍凑够 24 位地址。</li>
+<li><b>DUMMY</b>：6 个空拍（2 拍模式位 + 4 拍等待），真芯片在这段时间准备数据。</li>
+<li><b>DATA_OUT</b>：每个下降沿输出一个 nibble，先高 4 位后低 4 位，地址一直往后走，直到片选拉高。</li>
+</ul>
+<p>顺带加了调试日志：环境变量 <code>QSPI_DEBUG=N</code> 打印前 N 个事务结束时的状态。</p>
+||
+<p><code>spi_flash_controller.v</code> says <code>assign spi_clk_out = !clk &amp;&amp; (fsm_state &gt; 0);</code>: SCK is the inverted system clock, so SCK rises when clk falls. By SPI convention:</p>
+<ul>
+<li><b>SCK rising edge</b>: the chip samples command, address and write data on IO → our <code>rise()</code></li>
+<li><b>SCK falling edge</b>: the chip puts read data on IO → our <code>fall()</code></li>
+</ul>
+<p>So after every <code>eval()</code> we call <code>handle_pins()</code>: compare SCK and the chip selects with their previous values to find edges, let the chip models react, and put the nibble they drive back into <code>uio_in</code>.</p>
+<h3>⟪闪存模型 = 一个状态机¦The flash model is a state machine⟫</h3>
+<p>A read transaction goes command → address → dummy → data. <code>phase</code> remembers the current phase and <code>count</code> how many clocks of it have passed:</p>
+<ul>
+<li><b>CMD</b>: 1 bit per clock from IO0, 8 bits. If it is <code>0xEB</code> (fast quad read), go to ADDR.</li>
+<li><b>ADDR</b>: 4 bits per clock, 6 clocks for a 24-bit address.</li>
+<li><b>DUMMY</b>: 6 empty clocks (2 mode + 4 wait); a real chip prepares its data meanwhile.</li>
+<li><b>DATA_OUT</b>: one nibble per falling edge, high nibble first, the address keeps counting up until chip select goes high.</li>
+</ul>
+<p>A debug log comes along: the environment variable <code>QSPI_DEBUG=N</code> prints the first N transactions as they end.</p>
+</bi>
+<!--@diff guide/steps/step2.cpp guide/steps/step3.cpp fold="相对第 2 步的改动¦Changes from step 2" open-->
+<!--@code guide/steps/step3.cpp fold="第 3 步完整代码¦Step 3, full code"-->
+<div class="check"><span class="callout-h">⟪检查点¦Checkpoint⟫</span>
+<bi>
+<p>终端出现 <code>FLASH cmd=eb addr=000000 phase=3 nibbles=10</code>：GPU 从地址 0 读了 10 个 nibble（5 字节），这是在读模型文件头。窗口还是黑的，因为还没有内存。</p>
+||
+<p>The terminal shows <code>FLASH cmd=eb addr=000000 phase=3 nibbles=10</code>: the GPU read 10 nibbles (5 bytes) from address 0, the model file header. The window is still black, because there is no RAM yet.</p>
+</bi></div>
+
+<!-- ============================================================== -->
+<h2 id="s4"><span class="num">2.6</span>⟪第 4 步：QSPI 内存¦Step 4: the QSPI RAM⟫</h2>
+<bi>
+<p>内存芯片（PSRAM）比闪存多两件事：能写，还能切换到“四线命令模式”（QPI）。GPU 用到 3 个命令：</p>
+||
+<p>The RAM chip (PSRAM) does two more things than the flash: it can be written, and it can switch to "quad command mode" (QPI). The GPU uses three commands:</p>
+</bi>
+<div class="tw"><table>
+<tr><th>⟪命令¦Command⟫</th><th>⟪作用¦Purpose⟫</th><th>⟪格式¦Format⟫</th></tr>
+<tr><td><code>35h</code></td><td>⟪进入四线模式（QPI）¦Enter quad mode (QPI)⟫</td><td>⟪1 bit × 8 拍；片选拉高后才生效，之后连命令也是 4 bit 一拍¦1 bit × 8 clocks; takes effect when CS# goes high, after which commands are 4 bits per clock too⟫</td></tr>
+<tr><td><code>0Bh</code></td><td>⟪四线读¦Quad read⟫</td><td>⟪命令 2 拍 + 地址 6 拍 + 等待 4 拍 + 数据¦command 2 + address 6 + wait 4 + data⟫</td></tr>
+<tr><td><code>02h</code></td><td>⟪四线写¦Quad write⟫</td><td>⟪命令 2 拍 + 地址 6 拍 + 数据（每拍写 4 bit）¦command 2 + address 6 + data (4 bits per clock)⟫</td></tr>
+</table></div>
+<bi>
+<p>内存布局（第 1 章 1.4 节）：前缓冲在 0，后缓冲在 38400，深度缓冲在 76800，纹理和三角形从 153600 开始。两块颜色缓冲每帧轮换。</p>
+||
+<p>Memory layout (chapter 1, section 1.4): front buffer at 0, back buffer at 38400, depth buffer at 76800, texture and triangles from 153600. The two colour buffers swap every frame.</p>
+</bi>
+<!--@diff guide/steps/step3.cpp guide/steps/step4.cpp fold="相对第 3 步的改动¦Changes from step 3" open-->
+<!--@code guide/steps/step4.cpp fold="第 4 步完整代码¦Step 4, full code"-->
+<div class="check"><span class="callout-h">⟪检查点¦Checkpoint⟫</span>
+<bi>
+<p><code>QSPI_DEBUG=6</code> 会打印：<code>RAM cmd=35</code>（进入四线模式）→ <code>FLASH cmd=eb</code>（读文件头）→ <code>RAM cmd=0b addr=000000</code>（读一行前缓冲来显示）→ <code>RAM cmd=02 addr=009600</code>（清后缓冲的一行，0x9600 = 38400）……但屏幕还是黑的。先别往下看，自己找原因：<b>日志里闪存一共被读了几次？正常应该是几次？</b></p>
+||
+<p><code>QSPI_DEBUG=6</code> prints <code>RAM cmd=35</code> (enter quad mode) → <code>FLASH cmd=eb</code> (read the header) → <code>RAM cmd=0b addr=000000</code> (read a line of the front buffer for display) → <code>RAM cmd=02 addr=009600</code> (clear a line of the back buffer, 0x9600 = 38400)… but the screen is still black. Before reading on, find the cause yourself: <b>how many times was the flash read in the log, and how many times should it be?</b></p>
+</bi></div>
+
+<!-- ============================================================== -->
+<h2 id="s5"><span class="num">2.7</span>⟪第 5 步：黑屏之谜¦Step 5: the black screen mystery⟫</h2>
+<h3>⟪症状¦Symptom⟫</h3>
+<bi>
+<p>闪存只被读了一次（文件头的 5 个字节），GPU 就直接进入了显示循环，从没把模型搬进内存。三角形数量读成 0 就会是这个样子。</p>
+||
+<p>The flash is read exactly once (the 5 header bytes) and the GPU goes straight into its display loop, never copying the model into RAM. That is what a triangle count of 0 looks like.</p>
+</bi>
+<h3>⟪原因：GPU 不等“数据就绪”¦Cause: the GPU doesn't wait for "data ready"⟫</h3>
+<bi>
+<p>看 <code>project.v</code> 的状态 3：控制器其实有 <code>data_ready</code> 信号，但这里没用它，而是数到 <code>read_delay == 24</code> 就取数据。所以芯片吐出数据的时刻必须正好对上。一个时钟一个时钟地推：</p>
+||
+<p>Look at state 3 in <code>project.v</code>: the controller does have a <code>data_ready</code> signal, but it is not used; the FSM counts to <code>read_delay == 24</code> and takes the data. So the moment the chip produces data must line up exactly. Walking through it clock by clock:</p>
+</bi>
+<!--@code tinygpu-v2/src/project.v lines=398-410-->
+<div class="tw"><table>
+<tr><th>⟪时刻（P = clk 上升沿，N = 下降沿）¦Time (P = clk rising, N = falling)⟫</th><th>⟪发生了什么¦What happens⟫</th></tr>
+<tr><td class="num-cell">P1</td><td>⟪控制器进入 CMD，<code>read_delay</code> 开始数¦Controller enters CMD, <code>read_delay</code> starts counting⟫</td></tr>
+<tr><td class="num-cell">N1–N8</td><td>⟪8 个 SCK 上升沿：命令 EBh¦8 SCK rising edges: command EBh⟫</td></tr>
+<tr><td class="num-cell">N9–N14</td><td>⟪地址¦Address⟫</td></tr>
+<tr><td class="num-cell">N15–N20</td><td>⟪6 个空拍¦6 dummy clocks⟫</td></tr>
+<tr><td class="num-cell">P21</td><td>⟪SCK 下降沿：我们的模型立刻放出 nibble 0¦SCK falls: our model drives nibble 0 immediately⟫</td></tr>
+<tr><td class="num-cell">N21</td><td>⟪控制器在下降沿采样到 nibble 0¦The controller samples nibble 0 on the falling edge⟫</td></tr>
+<tr class="hl"><td class="num-cell">P25</td><td>⟪<code>read_delay == 24</code>，取 <code>spi_data</code>：它是 P24 锁存的值，来自“两个下降沿之前”的样本，也就是 <b>N22</b>¦<code>read_delay == 24</code>, take <code>spi_data</code>: latched at P24 from the sample "two falling edges back", that is <b>N22</b>⟫</td></tr>
+</table></div>
+<bi>
+<p>GPU 期望在 N22 采到 nibble 0，我们在 N21 就给了。<b>早了一拍</b>，之后每个 nibble 都错位，三角形数量读错。在真实电路上，信号从芯片出发，经过 PCB 走线和 Tiny Tapeout 的 IO 复用器才到 GPU，要十几纳秒，这个设计就是按“数据晚到一拍”调好的（<code>ui_in[2:0]</code> 选的是 0 档）。我们的 C++ 模型零延迟，反而太快了。</p>
+<p>下面这张波形图可以切换模型的延迟，看 GPU 在 P25 拿到的到底是哪个 nibble：</p>
+||
+<p>The GPU expects nibble 0 at N22; we delivered it at N21. <b>One clock early</b>, and every nibble after it is shifted, so the triangle count is wrong. On a real board the signal leaves the chip, crosses the PCB and Tiny Tapeout's IO multiplexers, and arrives a dozen or more nanoseconds later; the design is tuned for data that arrives one clock late (with <code>ui_in[2:0]</code> at setting 0). Our zero-delay C++ model is too fast.</p>
+<p>The waveform below lets you change the model's delay and see which nibble the GPU actually takes at P25:</p>
+</bi>
+<div class="widget" id="w-qspi">
+  <div class="wh"><span class="wt">⟪闪存读的最后几拍¦The last clocks of a flash read⟫</span>
+    <span>⟪模型延迟 -d¦model delay -d⟫</span><span class="seg" data-k="d"><button data-v="0">0</button><button data-v="1" aria-pressed="true">1</button><button data-v="2">2</button></span>
+  </div>
+  <div class="wb"><svg class="dia" viewBox="0 0 760 236" data-wave></svg>
+    <div class="readout"><div>⟪GPU 在 P25 拿到¦GPU takes at P25⟫<b data-o="got">–</b></div><div>⟪它应该拿到¦It should take⟫<b data-o="want">nibble 0</b></div><div>⟪读到的三角形数（茶壶）¦Triangle count read (teapot)⟫<b data-o="ntri">–</b></div><div>⟪闪存读取次数¦Flash reads⟫<b data-o="reads">–</b></div></div>
+    <p class="hint">⟪茶壶文件头是 e0 03 00 …（992 个三角形，小端）。三角形数和读取次数是用仿真器实测的。¦The teapot header is e0 03 00 … (992 triangles, little-endian). Triangle counts and read counts were measured with the simulator.⟫</p></div>
+</div>
+<h3>⟪修复：给模型加 1 拍延迟¦Fix: delay the model by one clock⟫</h3>
+<bi>
+<p>在 <code>fall()</code> 里先空出 <code>delay</code> 个下降沿，再开始输出数据。把它做成命令行参数 <code>-d</code>，方便做实验。</p>
+<h3>⟪怎么证明修对了：数读取次数¦How to prove the fix: count the reads⟫</h3>
+<p>光看画面不够严谨，要能算出“正确答案”。闪存的搬运循环每次读 2 字节（状态 7、8），所以：</p>
+<p><b>闪存读取次数 = 1（文件头）+ 三角形数 × 每个三角形字节数 ÷ 2</b></p>
+<p>茶壶 992 个三角形、每个 22 字节：1 + 992 × 11 = <b>10913</b>。这一步还加了“无窗口模式”：跑 N 帧，每 10 帧存一张 PPM 图片，并打印读写统计。</p>
+||
+<p>In <code>fall()</code>, let <code>delay</code> falling edges pass before driving data. Make it a command-line option <code>-d</code> so you can experiment.</p>
+<h3>⟪怎么证明修对了：数读取次数¦How to prove the fix: count the reads⟫</h3>
+<p>Looking at the picture is not rigorous; we want a number we can predict. The boot copy reads 2 bytes per transaction (states 7 and 8), so:</p>
+<p><b>flash reads = 1 (header) + triangles × bytes per triangle ÷ 2</b></p>
+<p>The teapot has 992 triangles of 22 bytes: 1 + 992 × 11 = <b>10913</b>. This step also adds a headless mode: run N frames, save a PPM picture every 10, and print read/write statistics.</p>
+</bi>
+<!--@diff guide/steps/step4.cpp guide/steps/step5.cpp fold="相对第 4 步的改动¦Changes from step 4" open-->
+<!--@code guide/steps/step5.cpp fold="第 5 步完整代码¦Step 5, full code"-->
+<pre data-lang="sh">./obj_step5/sim ../tinygpu-v2/3Dmodels/teapot_992_cyan.bin -headless 30 -d 1
+sips -s format png frame_030.ppm --out teapot.png       # macOS: PPM -> PNG</pre>
+<div class="tw"><table>
+<tr><th><code>-d</code></th><th class="r">⟪闪存读取次数¦Flash reads⟫</th><th>⟪结果¦Result⟫</th></tr>
+<tr><td>0</td><td class="r">1</td><td>⟪黑屏：三角形数读成 0¦Black: triangle count read as 0⟫</td></tr>
+<tr class="hl"><td>1</td><td class="r">10913</td><td>⟪正确：1 + 992 × 11¦Correct: 1 + 992 × 11⟫</td></tr>
+<tr><td>2</td><td class="r">155</td><td>⟪错：三角形数读成 14¦Wrong: count read as 14⟫</td></tr>
+<tr><td>3</td><td class="r">16386</td><td>⟪错：三角形数读成 0，但“有纹理”“有调色板”两位读成了 1，于是搬了 1 次调色板 + 16384 次“纹理”¦Wrong: count read as 0, but the "textured" and "palette" bits read as 1, so it copies a palette once and a "texture" 16384 times⟫</td></tr>
+</table></div>
+<div class="grid2">
+<figure><img class="px" src="img/black.png" alt="black screen" width="640" height="480"><figcaption><code>-d 0</code>⟪：黑屏¦: black⟫</figcaption></figure>
+<figure><img class="px" src="img/teapot.png" alt="teapot" width="640" height="480"><figcaption><code>-d 1</code>⟪：992 个三角形的茶壶¦: the 992-triangle teapot⟫</figcaption></figure>
+</div>
+<div class="check"><span class="callout-h">⟪检查点¦Checkpoint⟫</span>
+<bi>
+<p><code>-d 1</code> 时打印 <code>flash txn 10913</code>，图片是一个青色茶壶。不带参数运行会开窗口，茶壶在里面转。</p>
+||
+<p>With <code>-d 1</code> it prints <code>flash txn 10913</code> and the picture is a cyan teapot. Without arguments a window opens and the teapot spins.</p>
+</bi></div>
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪在引脚层面建模，而不是在事务层面¦Model at the pin level, not the transaction level⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>芯片模型逐个 SCK 边沿响应，和真芯片一样解析命令、地址、空拍。</p>
+||
+<p>The chip models react to every SCK edge and parse command, address and dummy cycles like real chips.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>这个 bug 能被<b>发现</b>。如果直接在 C++ 里“GPU 要读地址 A 就给它数据”，时序错位永远不会出现，到了真板子上才会暴露。</p>
+||
+<p>This bug can be <b>found</b>. A model that simply "hands the GPU the data at address A" would never show the misalignment, and it would only surface on a real board.</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>每个时钟都要调 <code>handle_pins()</code> 两次，仿真慢；还得把延迟这种模拟世界的东西手动加进模型。</p>
+||
+<p><code>handle_pins()</code> runs twice per clock, which is slow, and analogue-world effects such as delay have to be added to the model by hand.</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="s6"><span class="num">2.8</span>⟪第 6 步：手柄与收尾¦Step 6: gamepad and finishing touches⟫</h2>
+<h3>⟪SNES 手柄协议¦The SNES pad protocol⟫</h3>
+<bi>
+<p>GPU 通过 3 根线读手柄（<code>gamepad_pmod.v</code>）：数据 <code>ui_in[6]</code>、时钟 <code>ui_in[5]</code>、锁存 <code>ui_in[4]</code>。手柄每次在时钟上升沿送出 1 bit，12 bit 送完后拉一下锁存，GPU 就把这 12 bit 当作按键状态。顺序（先发的在最高位）：B、Y、Select、Start、上、下、左、右、A、X、L、R，1 = 按下。</p>
+<p>GPU 用两级触发器同步这几根线，所以每个电平至少要保持 3 个周期；我们保持 4 个（<code>PAD_HOLD</code>）。没有手柄时寄存器全是 1，GPU 认为“没插手柄”，模型自动旋转；一旦有按键就切到手动模式。</p>
+<h3>⟪其他¦The rest⟫</h3>
+<ul>
+<li><kbd>F</kbd>：在像素风（最近邻缩放）和平滑（线性插值）之间切换。只改 SDL 怎么放大 320×240，GPU 输出不变。</li>
+<li><kbd>P</kbd>：把当前帧按 GPU 的原始分辨率存成 <code>shot_NN.bmp</code>。</li>
+<li>每 2 秒打印一次速度：大约每秒 17–20 个 VGA 帧（相当于模拟 7–8 MHz），真芯片是每秒 60 帧。</li>
+</ul>
+||
+<p>The GPU reads the pad on 3 wires (<code>gamepad_pmod.v</code>): data <code>ui_in[6]</code>, clock <code>ui_in[5]</code>, latch <code>ui_in[4]</code>. The pad sends one bit per rising clock edge; after 12 bits a latch pulse makes the GPU take them as the button state. Order (first sent = most significant): B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R; 1 = pressed.</p>
+<p>The GPU synchronises these wires through two flip-flops, so each level must last at least 3 cycles; we hold them for 4 (<code>PAD_HOLD</code>). With no pad the register reads all ones, the GPU decides "no pad" and the model spins by itself; the first button press switches it to manual mode.</p>
+<h3>⟪其他¦The rest⟫</h3>
+<ul>
+<li><kbd>F</kbd>: toggle between pixel-art (nearest-neighbour) and smooth (linear) scaling. Only changes how SDL scales 320×240; the GPU output is the same.</li>
+<li><kbd>P</kbd>: save the current frame at the GPU's own resolution as <code>shot_NN.bmp</code>.</li>
+<li>Every 2 seconds the speed is printed: about 17–20 VGA frames per second (7–8 MHz simulated); the real chip does 60.</li>
+</ul>
+</bi>
+<!--@diff guide/steps/step5.cpp guide/steps/step6.cpp fold="相对第 5 步的改动¦Changes from step 5" open-->
+<!--@code guide/steps/step6.cpp fold="第 6 步完整代码¦Step 6, full code"-->
+<div class="tw"><table>
+<tr><th>⟪按键¦Key⟫</th><th>⟪手柄¦Pad⟫</th><th>⟪作用¦Action⟫</th></tr>
+<tr><td>⟪方向键¦Arrows⟫</td><td>⟪十字键¦D-pad⟫</td><td>⟪旋转模型¦Rotate the model⟫</td></tr>
+<tr><td><kbd>Z</kbd> / <kbd>X</kbd></td><td>A / B</td><td>⟪拉近 / 拉远¦Closer / farther⟫</td></tr>
+<tr><td><kbd>C</kbd> / <kbd>V</kbd></td><td>X / Y</td><td>⟪旋转光源（纯色模型）¦Rotate the light (flat models)⟫</td></tr>
+<tr><td><kbd>F</kbd> / <kbd>P</kbd> / <kbd>Q</kbd></td><td>—</td><td>⟪平滑 / 截图 / 退出¦Smooth / screenshot / quit⟫</td></tr>
+</table></div>
+<div class="check"><span class="callout-h">⟪检查点¦Checkpoint⟫</span>
+<bi>
+<p>你的 <code>step6.cpp</code> 应该和 <code>tinygpu-v2/verilator_sim/sim.cpp</code> 渲染出完全一样的画面。各用 <code>-headless 30</code> 跑一次，用 <code>cmp</code> 比较两边的 <code>frame_030.ppm</code>：没有输出就是完全相同。<code>make test</code> 自动做这个检查。</p>
+||
+<p>Your <code>step6.cpp</code> should render exactly the same frames as <code>tinygpu-v2/verilator_sim/sim.cpp</code>. Run both with <code>-headless 30</code> and <code>cmp</code> their <code>frame_030.ppm</code>: no output means identical. <code>make test</code> runs this check for you.</p>
+</bi></div>
+
+<!-- ============================================================== -->
+<h2 id="design"><span class="num">2.9</span>⟪仿真器的设计决定¦Design decisions in the emulator⟫</h2>
+<div class="tw"><table>
+<tr><th>⟪决定¦Decision⟫</th><th>⟪为什么¦Why⟫</th><th>⟪如果换个做法¦The alternative⟫</th></tr>
+<tr><td>⟪内存就是 <code>std::vector&lt;uint8_t&gt;</code>¦Memory is a <code>std::vector&lt;uint8_t&gt;</code>⟫</td><td>⟪最简单；游戏和地图演示可以直接改 GPU 内存（扮演 CPU）¦Simplest; the game and map demos can write GPU memory directly (playing the CPU)⟫</td><td>⟪真硬件上 CPU 要有自己访问内存的通道，见第 3 章¦On real hardware the CPU needs its own path to memory, see chapter 3⟫</td></tr>
+<tr><td>⟪每个 eval 后都检查引脚¦Check pins after every eval⟫</td><td>⟪不会漏掉任何边沿¦Never misses an edge⟫</td><td>⟪只在 SCK 变化时检查能快一点，但更容易出错¦Checking only when SCK changes is a bit faster but easier to get wrong⟫</td></tr>
+<tr><td>⟪延迟是一个整数参数 <code>-d</code>¦Delay is an integer option <code>-d</code>⟫</td><td>⟪能复现真板子上要用开关调的问题¦Reproduces what the DIP switches fix on a real board⟫</td><td>⟪写死 1：一样能跑，但失去了做实验的能力¦Hard-wire 1: works, but you lose the experiment⟫</td></tr>
+<tr><td>⟪无窗口模式 + PPM 文件¦Headless mode + PPM files⟫</td><td>⟪测试不需要显示器；PPM 写起来只要 3 行¦Tests need no display; PPM takes 3 lines to write⟫</td><td>⟪PNG 要依赖库¦PNG needs a library⟫</td></tr>
+<tr><td>⟪用“数读取次数”做检查¦Checks by counting reads⟫</td><td>⟪能事先算出正确答案的数字，比看图可靠¦A number you can predict beats looking at a picture⟫</td><td>⟪只看画面：细小的错位可能看不出来¦Eyeballing: small shifts can go unnoticed⟫</td></tr>
+<tr><td>⟪画面哈希做回归测试¦Frame hashes as regression tests⟫</td><td>⟪硬件仿真是整数精确的，同样的输入一定得到同样的字节¦Hardware simulation is integer-exact: same input, same bytes⟫</td><td>⟪主机端用了浮点的演示（地图、FPGA GPU）换编译器可能会变¦Demos with floating point on the host (map, FPGA GPU) may change with the compiler⟫</td></tr>
+</table></div>
+
+<h2 id="debug"><span class="num">2.10</span>⟪调试工具箱¦Debugging toolbox⟫</h2>
+<bi>
+<ol>
+<li><b>事务日志</b>：<code>QSPI_DEBUG=20 ./obj_dir/tinygpu_v2</code> 打印前 20 个 QSPI 事务的命令、地址、阶段、长度。大多数外围模型的 bug 在前几个事务里就能看出来。</li>
+<li><b>不变量计数</b>：像“闪存读取次数 = 1 + 三角形数 × 11”这样能事先算出来的数，是最强的检查。</li>
+<li><b>偷看内部信号</b>：Verilator 加 <code>--public-flat-rw</code>，C++ 就能读 <code>top-&gt;rootp-&gt;tt_um_pongsagon_tinygpu_v2__DOT___vsfs__DOT__fsm_state</code> 这样的内部寄存器。第 1 章的时间分布就是这样测出来的。</li>
+<li><b>波形</b>：Verilator 加 <code>--trace-fst</code>，在 C++ 里打开 <code>VerilatedFstC</code>，就能把所有信号存成波形文件，用 GTKWave 或 Surfer 看。很慢、文件很大，只录出问题的那一小段。</li>
+<li><b>总线统计</b>：<code>TINYGPU_PROFILE=1</code> 把每次内存访问按用途分类，统计时钟数（第 3 章用它找瓶颈）。</li>
+<li><b>逐像素比对</b>：改硬件之前先录下 N 帧，改完再录，用 <code>cmp</code> 比较。第 3 章的每一项优化都用这种方法验证。</li>
+</ol>
+||
+<ol>
+<li><b>Transaction log</b>: <code>QSPI_DEBUG=20 ./obj_dir/tinygpu_v2</code> prints command, address, phase and length of the first 20 QSPI transactions. Most peripheral-model bugs show up in the first few.</li>
+<li><b>Invariant counts</b>: numbers you can predict, such as "flash reads = 1 + triangles × 11", are the strongest checks.</li>
+<li><b>Peek at internal signals</b>: with <code>--public-flat-rw</code>, C++ can read internal registers such as <code>top-&gt;rootp-&gt;tt_um_pongsagon_tinygpu_v2__DOT___vsfs__DOT__fsm_state</code>. Chapter 1's time breakdown was measured that way.</li>
+<li><b>Waveforms</b>: build with <code>--trace-fst</code> and open a <code>VerilatedFstC</code> in C++ to dump every signal, then view it in GTKWave or Surfer. Slow and big: record only the short window around the problem.</li>
+<li><b>Bus statistics</b>: <code>TINYGPU_PROFILE=1</code> classifies every memory access and counts its clocks (chapter 3 uses it to find bottlenecks).</li>
+<li><b>Pixel-exact comparison</b>: record N frames before changing the hardware, record again after, compare with <code>cmp</code>. Every optimisation in chapter 3 was verified this way.</li>
+</ol>
+</bi>
+
+<h2 id="quiz"><span class="num">2.11</span>⟪自测问题¦Check yourself⟫</h2>
+<details class="q"><summary>⟪为什么每个时钟周期要调用两次 eval()？¦Why call eval() twice per clock cycle?⟫</summary><bi>
+<p>QSPI 控制器在 clk 下降沿采样数据（<code>always @(negedge clk)</code>），而且 SCK = <code>!clk</code>。只在上升沿 eval，下降沿的逻辑就不会执行，外围芯片也看不到 SCK 的上升沿。</p>
+||
+<p>The QSPI controller samples data on the falling edge of clk (<code>always @(negedge clk)</code>), and SCK = <code>!clk</code>. Evaluating only on the rising edge would never run the falling-edge logic, and the peripherals would never see SCK rise.</p>
+</bi></details>
+<details class="q"><summary>⟪35h 命令为什么要等片选拉高才生效？¦Why does the 35h command only take effect when CS# goes high?⟫</summary><bi>
+<p>数据手册规定模式切换在命令结束（片选拉高）时生效。如果收满 8 bit 就切换，同一个事务里后面的时钟会被当成四线模式解读。</p>
+||
+<p>The datasheet says the mode switch happens when the command ends (CS# high). Switching after the 8th bit would make the remaining clocks of the same transaction be read as quad mode.</p>
+</bi></details>
+<details class="q"><summary>⟪为什么手柄信号要保持 4 个周期？¦Why hold each pad level for 4 cycles?⟫</summary><bi>
+<p>GPU 用两级触发器把外部信号同步到自己的时钟域，再和上一拍比较来找边沿，所以一个电平至少要保持约 3 个周期才一定能被看到。</p>
+||
+<p>The GPU passes external signals through two flip-flops into its clock domain and then compares with the previous value to find edges, so a level must last about 3 cycles to be seen for sure.</p>
+</bi></details>
+<details class="q"><summary>⟪-d 2 时三角形数为什么是 14？¦Why is the triangle count 14 with -d 2?⟫</summary><bi>
+<p>茶壶文件头的 nibble 序列是 <code>e 0 0 3 0 0 …</code>。晚了一拍，GPU 取到的 6 个 nibble 是 <code>0 e 0 0 3 0</code>。按 <code>numtri = {pixels[3][2:0], pixels[0], pixels[1]}</code> 拼起来：<code>{0, 0, e}</code> = 14。读取次数 1 + 14 × 11 = 155，和实测一样。</p>
+||
+<p>The teapot header as nibbles is <code>e 0 0 3 0 0 …</code>. One clock late, the GPU's 6 nibbles are <code>0 e 0 0 3 0</code>. With <code>numtri = {pixels[3][2:0], pixels[0], pixels[1]}</code> that is <code>{0, 0, e}</code> = 14, and 1 + 14 × 11 = 155 reads, as measured.</p>
+</bi></details>

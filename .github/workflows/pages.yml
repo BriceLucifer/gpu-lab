@@ -1,4 +1,4 @@
-# Publish the tutorial in guide/ to GitHub Pages: https://bricelucifer.github.io/gpu-lab/
+# Publish the bilingual guide in guide/ to GitHub Pages: https://bricelucifer.github.io/gpu-lab/
 name: Pages
 
 on:
@@ -23,12 +23,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - name: Check the pages match guide/src and the code they quote
+        run: python3 guide/build.py --check
       - uses: actions/configure-pages@v5
-      - name: Assemble site from guide/
+      - name: Assemble site
         run: |
           mkdir -p _site
-          cp guide/index.html _site/
-          cp -R guide/img _site/
+          cp guide/*.html _site/
+          cp -R guide/assets guide/img _site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

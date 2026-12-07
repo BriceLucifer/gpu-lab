@@ -1,0 +1,234 @@
+<!--meta
+title_zh: NES 游戏芯片
+title_en: The NES game chip
+desc_zh: 另一种 GPU：没有帧缓冲、边扫描边生成像素的 NES PPU（Verilog），配上 C++ 写的 6502，跑真正的自制游戏。
+desc_en: A different kind of GPU: the NES PPU in Verilog, which has no frame buffer and makes every pixel as the beam passes, with a C++ 6502, running real homebrew games.
+scripts: widgets.js
+-->
+<p class="kicker">⟪第 5 章 · 另一种 GPU¦Chapter 5 · A different GPU⟫</p>
+<h1>⟪NES 游戏芯片¦The NES game chip⟫</h1>
+<bi>
+<p class="lead">前几章的 GPU 都有帧缓冲：先把整张图画进内存，再一行行送去显示。1983 年的任天堂红白机（NES）走的是完全相反的路：它的图形芯片 PPU <b>根本没有帧缓冲</b>，每个像素都是在电子束扫到它的那一刻，从图块和精灵现场拼出来的。这一章用 Verilog 实现一个兼容 NES 的 PPU，用 C++ 写 6502 CPU，让它们跑起真正的自制游戏。</p>
+||
+<p class="lead">The GPUs in the earlier chapters all have frame buffers: draw the whole picture into memory, then send it to the display line by line. The 1983 Nintendo Entertainment System took the opposite road: its picture chip, the PPU, <b>has no frame buffer at all</b>. Every pixel is assembled from tiles and sprites at the moment the beam reaches it. This chapter builds an NES-compatible PPU in Verilog and a 6502 CPU in C++, and runs real homebrew games on them.</p>
+</bi>
+<div class="grid4">
+<figure><img class="px" src="img/thwaite_title.png" alt="Thwaite title" width="256" height="240"><figcaption>Thwaite</figcaption></figure>
+<figure><img class="px" src="img/thwaite_play.png" alt="Thwaite gameplay" width="256" height="240"><figcaption>⟪Thwaite 游戏中¦Thwaite, in game⟫</figcaption></figure>
+<figure><img class="px" src="img/croom_title.png" alt="Concentration Room title" width="256" height="240"><figcaption>Concentration Room</figcaption></figure>
+<figure><img class="px" src="img/croom_play.png" alt="Concentration Room gameplay" width="256" height="240"><figcaption>⟪翻牌游戏中¦Concentration Room, in game⟫</figcaption></figure>
+</div>
+<bi>
+<p class="meta">两个游戏都是 Damian Yerrick 的免费自制游戏（GPL-3.0）。仓库里不包含任何 ROM，<code>scripts/fetch_roms.sh</code> 会从作者那里下载并校验。</p>
+||
+<p class="meta">Both games are free homebrew by Damian Yerrick (GPL-3.0). The repository contains no ROMs; <code>scripts/fetch_roms.sh</code> downloads them from their authors and checks their hashes.</p>
+</bi>
+
+<!-- ============================================================== -->
+<h2 id="why"><span class="num">5.1</span>⟪没有帧缓冲的 GPU¦A GPU with no frame buffer⟫</h2>
+<bi>
+<p>1983 年内存很贵。一张 256×240、每像素 6 bit 的帧缓冲要 46 KB，而 NES 的 PPU 一共只有 2 KB 显存。办法是<b>图块（tile）</b>：屏幕被分成 32 × 30 个 8×8 像素的格子，显存里只存“每个格子用哪个图块”（960 字节的名称表，nametable），图块本身的像素图案放在卡带的 8 KB 图案 ROM（CHR）里。会动的东西（马里奥、子弹）是<b>精灵（sprite）</b>：最多 64 个 8×8 的小图，每个有自己的坐标。</p>
+||
+<p>Memory was expensive in 1983. A 256×240 frame buffer at 6 bits per pixel needs 46 KB; the NES PPU has 2 KB of video RAM in total. The answer is <b>tiles</b>: the screen is a grid of 32 × 30 cells of 8×8 pixels, video RAM stores only which tile goes in each cell (a 960-byte nametable), and the tiles' pixel patterns sit in an 8 KB pattern ROM (CHR) on the cartridge. Moving things (Mario, bullets) are <b>sprites</b>: up to 64 small 8×8 images, each with its own position.</p>
+</bi>
+<div class="tw"><table>
+<tr><th></th><th>⟪帧缓冲 GPU（TinyGPU、第 4 章）¦Frame-buffer GPU (TinyGPU, ch. 4)⟫</th><th>⟪图块 GPU（NES PPU）¦Tile GPU (NES PPU)⟫</th></tr>
+<tr><td>⟪存什么¦What is stored⟫</td><td>⟪每个像素的颜色¦the colour of every pixel⟫</td><td>⟪每个格子用哪个图块 + 64 个精灵的位置¦which tile per cell + 64 sprite positions⟫</td></tr>
+<tr><td>⟪显存¦Video memory⟫</td><td>⟪几十到几百 KB¦tens to hundreds of KB⟫</td><td>⟪2 KB 名称表 + 256 B 精灵表 + 32 B 调色板¦2 KB nametables + 256 B sprites + 32 B palette⟫</td></tr>
+<tr><td>⟪像素什么时候产生¦When pixels are made⟫</td><td>⟪提前画好¦ahead of time⟫</td><td>⟪扫描到的那一刻¦the moment the beam arrives⟫</td></tr>
+<tr><td>⟪能画什么¦What it can draw⟫</td><td>⟪任意三角形、任意图像¦any triangles, any image⟫</td><td>⟪对齐网格的图块 + 每行最多 8 个精灵¦grid-aligned tiles + at most 8 sprites per line⟫</td></tr>
+<tr><td>⟪卷屏¦Scrolling⟫</td><td>⟪重画整帧¦redraw the whole frame⟫</td><td>⟪改两个寄存器¦write two registers⟫</td></tr>
+</table></div>
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪“追着电子束跑”¦Racing the beam⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>不存图像，只存图像的“描述”，每个像素按需现场计算。</p>
+||
+<p>Store a description of the image, not the image, and compute each pixel when it is needed.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>内存省到原来的二十分之一；卷屏、动画几乎免费；画面永远不撕裂。</p>
+||
+<p>One twentieth of the memory; scrolling and animation almost free; never any tearing.</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>只能画图块和精灵；每行最多 8 个精灵（多了就闪烁）；CPU 只能在垂直消隐那一小段时间里改显存。</p>
+||
+<p>Only tiles and sprites; at most 8 sprites per line (more means flicker); the CPU may only change video memory during the short vertical blank.</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="board"><span class="num">5.2</span>⟪整块板子：Verilog PPU + C++ CPU¦The board: a Verilog PPU and a C++ CPU⟫</h2>
+<svg class="dia" viewBox="0 0 760 230" role="img" aria-label="NES board">
+  <rect class="amber" x="20" y="40" width="190" height="120" rx="10"/><text class="t-name" x="115" y="66" text-anchor="middle">6502 CPU (C++)</text><text class="t-small" x="115" y="86" text-anchor="middle">cpu/cpu6502.h</text><text class="t-small" x="115" y="110" text-anchor="middle">1.79 MHz</text><text class="t-small" x="115" y="130" text-anchor="middle">read(addr) / write(addr, v)</text>
+  <rect class="box" x="270" y="20" width="200" height="190" rx="10"/><text class="t-name" x="370" y="44" text-anchor="middle">CPU bus (sim/nes_sim.cpp)</text>
+  <g class="t-mono-s"><text x="285" y="72">$0000  2 KB RAM</text><text x="285" y="94">$2000  PPU registers ×8</text><text x="285" y="116">$4014  OAM DMA</text><text x="285" y="138">$4016  controller</text><text x="285" y="160">$6000  PRG RAM</text><text x="285" y="182">$8000  PRG ROM (cart)</text></g>
+  <path class="line-a" d="M210 100 H270"/>
+  <rect class="accent" x="530" y="40" width="210" height="120" rx="10"/><text class="t-name" x="635" y="66" text-anchor="middle">PPU (Verilog)</text><text class="t-small" x="635" y="86" text-anchor="middle">ppu/ppu.v</text><text class="t-small" x="635" y="110" text-anchor="middle">5.37 MHz = 3 dots / CPU cycle</text><text class="t-small" x="635" y="130" text-anchor="middle">CHR 8 KB · VRAM 2 KB · OAM 256 B</text>
+  <path class="line-a" d="M470 94 H530"/><text class="t-mono-s" x="500" y="86" text-anchor="middle">regs</text>
+  <path class="dash" d="M635 160 V200 H215 V160"/><text class="t-small" x="425" y="222" text-anchor="middle">NMI at the start of vblank (edge-triggered on the CPU)</text>
+</svg>
+<bi>
+<p>和 TinyGPU 一样，Verilator 把 <code>ppu.v</code> 变成一个 C++ 类，其余的板子用 C++ 写。CPU 和 PPU 的时钟比是 1 : 3。仿真的节奏是：</p>
+<ol>
+<li>CPU 执行一整条指令，返回它用了几个周期 c。</li>
+<li>PPU 追上：再跑 3c 个点（dot）。</li>
+<li>指令执行中如果访问了 PPU 寄存器（$2000–$2007），就在那一刻让 PPU 走一个点，带着 <code>cpu_rd</code> / <code>cpu_wr</code>。这个点也算在 3c 里。</li>
+</ol>
+||
+<p>As with TinyGPU, Verilator turns <code>ppu.v</code> into a C++ class and the rest of the board is C++. CPU and PPU clocks run 1 : 3. The simulation rhythm:</p>
+<ol>
+<li>The CPU runs one whole instruction and reports how many cycles c it took.</li>
+<li>The PPU catches up by 3c dots.</li>
+<li>If the instruction touched a PPU register ($2000–$2007), the PPU steps one dot at that moment with <code>cpu_rd</code> / <code>cpu_wr</code> high. That dot counts toward the 3c.</li>
+</ol>
+</bi>
+<!--@code nes/sim/nes_sim.cpp lines=100-108 fold="一次 PPU 寄存器访问¦One PPU register access"-->
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪按指令同步，而不是按周期¦Sync per instruction, not per cycle⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>CPU 一次跑完一条指令，PPU 之后再追上。</p>
+||
+<p>The CPU runs a whole instruction, then the PPU catches up.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>CPU 可以写成普通的 <code>switch</code>，简单、快；寄存器访问发生的那个点仍然是对的。</p>
+||
+<p>The CPU is a plain <code>switch</code>, simple and fast, and register accesses still land on the right dot.</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>一条指令内部的时序有几个点的误差。大多数游戏感觉不到；依赖精确到点的中途效果（某些卷屏特效）的游戏会出问题。要完全精确，CPU 得改成每个周期走一步。</p>
+||
+<p>Timing inside an instruction is off by a few dots. Most games never notice; games that rely on dot-exact mid-line effects (some scrolling tricks) would. Full accuracy needs a CPU that steps one cycle at a time.</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="cpu"><span class="num">5.3</span>⟪C++ 写的 6502¦The 6502 in C++⟫</h2>
+<bi>
+<p><code>cpu/cpu6502.h</code> 只有 321 行。CPU 只看见一条总线：<code>read(addr)</code> 和 <code>write(addr, value)</code>，地址上挂的是什么（RAM、PPU、卡带）由板子决定。每条指令的基本周期数查一张 256 项的表，再加上两种额外周期：跨页的变址读 +1，跳转成立 +1（跨页再 +1）。除了官方指令，还实现了 nestest 会检查的非官方指令（LAX、SAX、DCP……）。</p>
+<p><b>怎么验证</b>：Kevin Horton 的 nestest 是一份专门给模拟器作者用的测试 ROM，附带一份参考日志：每条指令执行前所有寄存器的值和累计周期数，共 8991 行。<code>nes/tests/nestest.cpp</code> 逐行比对，第一处不同就停下并打印上下文。现在 8991 行全部一致，包括周期数。</p>
+||
+<p><code>cpu/cpu6502.h</code> is 321 lines. The CPU sees only a bus, <code>read(addr)</code> and <code>write(addr, value)</code>; what lives at each address (RAM, PPU, cartridge) is the board's business. Base cycle counts come from a 256-entry table, plus two kinds of extra cycles: +1 when an indexed read crosses a page, +1 for a taken branch (+1 more across a page). Besides the official opcodes it implements the unofficial ones nestest checks (LAX, SAX, DCP…).</p>
+<p><b>Verification</b>: Kevin Horton's nestest is a test ROM for emulator authors, shipped with a reference log of every register and the running cycle count before each instruction: 8,991 lines. <code>nes/tests/nestest.cpp</code> compares line by line and stops with context at the first difference. All 8,991 lines match today, cycle counts included.</p>
+</bi>
+<!--@code nes/cpu/cpu6502.h lines=31-42-->
+
+<!-- ============================================================== -->
+<h2 id="timing"><span class="num">5.4</span>⟪一帧 = 341 × 262 个点¦One frame = 341 × 262 dots⟫</h2>
+<bi>
+<p>PPU 每个时钟输出一个“点”。一行 341 个点，一帧 262 行：0–239 行是可见的，240 行空闲，241–260 行是垂直消隐，261 行是“预渲染行”（为第 0 行准备数据）。下面这张图和第 1 章的总线时间图是同一种画法，一个点就是 PPU 的一个时钟：</p>
+||
+<p>The PPU produces one "dot" per clock. A line has 341 dots and a frame 262 lines: 0–239 are visible, 240 is idle, 241–260 are vertical blank, and 261 is the pre-render line (it prepares line 0). The map below uses the same idea as chapter 1's bus time map: one dot is one PPU clock.</p>
+</bi>
+<div class="widget" id="w-ppumap">
+  <div class="wh"><span class="wt">⟪PPU 一帧在做什么¦What the PPU does in one frame⟫</span>
+    <span class="seg" data-k="mode"><button data-v="ours" aria-pressed="true">⟪本仓库的 ppu.v¦this repo's ppu.v⟫</button><button data-v="real">⟪真正的 2C02¦the real 2C02⟫</button></span>
+  </div>
+  <div class="wb"><canvas width="341" height="262"></canvas>
+    <div class="legend"><span><i style="background:#3fae6a"></i>⟪输出像素 + 取背景¦pixel out + background fetch⟫</span><span><i style="background:#4f7fe0"></i>⟪预取下一行前两块¦prefetch first 2 tiles⟫</span><span><i style="background:#d24f8a"></i>⟪精灵处理¦sprite work⟫</span><span><i style="background:#e0a030"></i>⟪垂直消隐¦vertical blank⟫</span><span><i style="background:#9a6fe6"></i>⟪预渲染行¦pre-render line⟫</span><span><i style="background:#888;opacity:.35"></i>⟪水平消隐 / 空闲¦hblank / idle⟫</span></div>
+    <div class="readout"><div>⟪可见像素¦visible pixels⟫<b data-o="vis">–</b></div><div>⟪垂直消隐¦vertical blank⟫<b data-o="vb">–</b></div><div>⟪精灵求值¦sprite evaluation⟫<b data-o="spr">–</b></div></div>
+    <p class="hint">⟪鼠标移到图上看点和行。¦Hover for dot and line.⟫ <span class="coord"></span></p>
+  </div>
+</div>
+<bi>
+<p>注意垂直消隐只有 20 行，约 2273 个 CPU 周期。这是游戏每帧<b>唯一</b>能安全修改显存的时间：渲染期间 PPU 在不停地读显存，CPU 再写进去会和它打架。所有 NES 游戏的主循环都围绕这 2273 个周期来设计。</p>
+||
+<p>Vertical blank is only 20 lines, about 2,273 CPU cycles. That is the <b>only</b> time each frame when a game may safely change video memory: during rendering the PPU reads VRAM continuously, and CPU writes would collide with it. Every NES game's main loop is built around those 2,273 cycles.</p>
+</bi>
+
+<!-- ============================================================== -->
+<h2 id="bg"><span class="num">5.5</span>⟪背景：每 8 个点取一个图块¦Background: one tile every 8 dots⟫</h2>
+<bi>
+<p>可见行的每 8 个点里，PPU 做 4 次内存读，每次 2 个点：名称表字节（用哪个图块）、属性字节（用哪组调色板）、图案低位平面、图案高位平面。读到的 8 个像素被装进 16 位移位寄存器的低 8 位，每个点左移一位，最高位就是当前像素。两个图块排在寄存器里，再用精细卷屏 <code>fine_x</code>（0–7）选出其中一位，就能做到逐像素的横向卷屏。</p>
+||
+<p>In every 8 dots of a visible line the PPU makes 4 memory reads of 2 dots each: the nametable byte (which tile), the attribute byte (which palette), the pattern's low bit plane and its high bit plane. The 8 pixels fetched are loaded into the low byte of 16-bit shift registers, which shift left once per dot; the top bit is the current pixel. Two tiles sit in the registers, and the fine scroll <code>fine_x</code> (0–7) picks one bit position among them, which gives per-pixel horizontal scrolling.</p>
+</bi>
+<svg class="dia" viewBox="0 0 760 170" role="img" aria-label="background shifters">
+  <g class="t-mono-s">
+  <text x="20" y="22">dot (k·8+1) … (k·8+8)</text>
+  <rect class="box2" x="20" y="32" width="80" height="30"/><text x="60" y="52" text-anchor="middle">NT byte</text>
+  <rect class="box2" x="104" y="32" width="80" height="30"/><text x="144" y="52" text-anchor="middle">AT byte</text>
+  <rect class="box2" x="188" y="32" width="80" height="30"/><text x="228" y="52" text-anchor="middle">pattern lo</text>
+  <rect class="box2" x="272" y="32" width="80" height="30"/><text x="312" y="52" text-anchor="middle">pattern hi</text>
+  <text x="370" y="52">→ load at dot 8k</text>
+  <text x="20" y="96">sh_pat_hi</text><text x="20" y="128">sh_pat_lo</text>
+  </g>
+  <g>
+  <rect class="seg-z" x="100" y="80" width="256" height="26"/><rect class="seg-r" x="356" y="80" width="256" height="26"/>
+  <rect class="seg-z" x="100" y="112" width="256" height="26"/><rect class="seg-r" x="356" y="112" width="256" height="26"/>
+  </g>
+  <g class="t-mono-s"><text x="228" y="98" text-anchor="middle">tile k (now on screen)</text><text x="484" y="98" text-anchor="middle">tile k+1 (just fetched)</text>
+  <text x="228" y="130" text-anchor="middle">bit 15 … bit 8</text><text x="484" y="130" text-anchor="middle">bit 7 … bit 0</text></g>
+  <path class="line-a" d="M100 93 H70 M100 125 H70"/><text class="t-small" x="50" y="160">pixel = {hi[15 − fine_x], lo[15 − fine_x]} ; shift left every dot</text>
+  <path class="line" d="M640 93 H620 M640 125 H620"/><text class="t-small" x="650" y="112">← new</text>
+</svg>
+<!--@code nes/ppu/ppu.v lines=182-209-->
+<div class="bug"><span class="callout-h">⟪测试发现的 bug¦A bug found by testing⟫</span>
+<bi>
+<p>第一版从第 3 个图块开始，所有图块都晚了 1 个像素：屏幕 x = 16 处出现一条黑线。原因是：一个图块在<b>同一个时钟沿</b>被装进移位寄存器、又要移位时，装载生效了，但这一次移位对它不生效。于是它比应有的位置晚一拍。修法是把装载提前到第 8、16……个点（以及 328、336），而不是 9、17……。这是硬件里很典型的“同一个沿上两件事的先后”问题，在 C++ 模拟器里根本不会出现。</p>
+||
+<p>In the first version every tile from the third one on was one pixel late: a black column at x = 16. A tile loaded into the shift register <b>on the same clock edge</b> as a shift gets loaded, but that shift does not apply to it, so it ends up one step behind. The fix loads at dots 8, 16, … (and 328, 336) instead of 9, 17, …. A classic hardware problem of two things happening on one edge, which a C++ emulator would never show.</p>
+</bi></div>
+
+<!-- ============================================================== -->
+<h2 id="scroll"><span class="num">5.6</span>⟪卷屏：v、t、x、w 四个寄存器¦Scrolling: the v, t, x, w registers⟫</h2>
+<bi>
+<p>NES 的卷屏由 4 个内部寄存器实现（NESdev 社区按发现者 loopy 的名字叫它们 “loopy 寄存器”）：</p>
+<ul>
+<li><code>v</code>（15 位）：当前要读的显存地址，按位拆成 <code>yyy NN YYYYY XXXXX</code>：精细 Y、名称表选择、粗 Y、粗 X。</li>
+<li><code>t</code>（15 位）：“临时”地址，CPU 写 $2005/$2006 改的是它。</li>
+<li><code>x</code>（3 位）：精细 X，就是上面选移位寄存器哪一位的 <code>fine_x</code>。</li>
+<li><code>w</code>（1 位）：$2005/$2006 要写两次，<code>w</code> 记住这是第几次。</li>
+</ul>
+<p>渲染时 PPU 自己改 <code>v</code>：每取一个图块，粗 X 加 1（满 32 换到旁边的名称表）；第 256 点精细 Y 加 1；第 257 点把 <code>t</code> 的横向部分拷回 <code>v</code>；预渲染行的第 280–304 点拷回纵向部分。游戏在一帧中间改 <code>t</code>，就能做出“上面卷屏、下面状态栏不动”的分屏效果。</p>
+||
+<p>NES scrolling lives in 4 internal registers (the NESdev community calls them "loopy registers" after the person who worked them out):</p>
+<ul>
+<li><code>v</code> (15 bits): the VRAM address being read, laid out as <code>yyy NN YYYYY XXXXX</code>: fine Y, nametable select, coarse Y, coarse X.</li>
+<li><code>t</code> (15 bits): a "temporary" address; CPU writes to $2005/$2006 change this one.</li>
+<li><code>x</code> (3 bits): fine X, the <code>fine_x</code> that picks the shift-register bit above.</li>
+<li><code>w</code> (1 bit): $2005/$2006 take two writes; <code>w</code> remembers which one this is.</li>
+</ul>
+<p>While rendering, the PPU updates <code>v</code> itself: coarse X +1 per tile (wrapping into the neighbouring nametable at 32); fine Y +1 at dot 256; the horizontal part of <code>t</code> copied back to <code>v</code> at dot 257; the vertical part copied on the pre-render line at dots 280–304. A game that changes <code>t</code> mid-frame gets a split screen: a scrolling playfield above a fixed status bar.</p>
+</bi>
+<!--@code nes/ppu/ppu.v lines=150-169 fold="CPU 写寄存器：$2000–$2007¦CPU register writes: $2000–$2007"-->
+
+<!-- ============================================================== -->
+<h2 id="sprites"><span class="num">5.7</span>⟪精灵¦Sprites⟫</h2>
+<bi>
+<p>精灵表（OAM）有 64 项，每项 4 字节：Y、图块号、属性（调色板、翻转、在背景前还是后）、X。每一行开始前，PPU 要找出下一行会出现的精灵（最多 8 个，多了就置溢出标志），把它们的图案读进 8 组移位寄存器。显示时每个精灵有一个 X 计数器，减到 0 才开始移位输出。多个精灵重叠时，序号小的赢；“精灵 0 命中”标志在 0 号精灵的不透明像素和背景的不透明像素重叠时置位，游戏常用它来定时分屏。</p>
+||
+<p>Sprite memory (OAM) has 64 entries of 4 bytes: Y, tile number, attributes (palette, flips, in front of or behind the background), X. Before each line the PPU must find the sprites on the next line (at most 8; more sets the overflow flag) and fetch their patterns into 8 sets of shift registers. On screen each sprite has an X counter and starts shifting out when it reaches 0. Where sprites overlap, the lower index wins; the "sprite 0 hit" flag is set when an opaque pixel of sprite 0 overlaps an opaque background pixel, which games use to time split screens.</p>
+</bi>
+<!--@code nes/ppu/ppu.v lines=235-251-->
+<div class="trade"><div class="th"><span class="callout-h">⟪取舍¦Tradeoff⟫</span><b>⟪一个时钟做完精灵求值¦Sprite evaluation in one clock⟫</b></div><div class="tg">
+<div><span class="lbl">⟪选择¦Choice⟫</span><bi><p>在第 257 个点用一个 64 次的 <code>for</code> 循环一次比较完所有精灵，第 340 个点一次读完 8 个精灵的图案。</p>
+||
+<p>At dot 257 a 64-iteration <code>for</code> loop compares every sprite at once; at dot 340 all 8 sprite patterns are fetched at once.</p></bi></div>
+<div><span class="lbl gain">⟪得到¦Gain⟫</span><bi><p>代码短、好读；仿真里完全正确（精灵的行为和真机一样）。</p>
+||
+<p>Short, readable code, and correct in simulation (sprites behave like the real console).</p></bi></div>
+<div><span class="lbl cost">⟪代价¦Cost⟫</span><bi><p>综合出来是 64 个并行比较器加一个巨大的优先级电路，还要一个时钟读 16 字节图案。真正的 2C02 只有一个很小的串行求值器，把这件事分摊在第 65–256 个点（和画像素同时做），图案在 257–320 点逐个读。上 FPGA 之前要改成这种做法（切换上面那张图看区别）。</p>
+||
+<p>Synthesised, it becomes 64 parallel comparators, a huge priority circuit, and 16 pattern bytes read in one clock. The real 2C02 has one tiny serial evaluator that spreads the work over dots 65–256 (while drawing pixels) and fetches patterns one by one in dots 257–320. Before an FPGA this must change to that style (switch the map above to compare).</p></bi></div>
+</div></div>
+
+<!-- ============================================================== -->
+<h2 id="rest"><span class="num">5.8</span>⟪其余部分¦The rest of the board⟫</h2>
+<bi>
+<ul>
+<li><b>OAM DMA</b>（写 $4014）：把 CPU 内存的一页（256 字节）整个拷进精灵表，期间 CPU 停 513 个周期。游戏每帧在垂直消隐里做一次。</li>
+<li><b>NMI</b>：PPU 在第 241 行开头置位 vblank 标志，如果 $2000 的第 7 位打开，就把 NMI 线拉高。CPU 的 NMI 是边沿触发的，所以仿真器只在线从低变高时打断 CPU。</li>
+<li><b>手柄</b>（$4016）：写 1 再写 0 锁存 8 个按键，之后每读一次移出一位：A、B、Select、Start、上、下、左、右。</li>
+<li><b>卡带</b>：只支持 0 号映射器（NROM）：16 或 32 KB 程序 ROM + 8 KB 图案 ROM，没有分页。</li>
+</ul>
+||
+<ul>
+<li><b>OAM DMA</b> (write $4014): copies one 256-byte page of CPU memory into sprite memory, stalling the CPU for 513 cycles. Games do it once per frame during vblank.</li>
+<li><b>NMI</b>: at the start of line 241 the PPU sets the vblank flag and, if bit 7 of $2000 is set, raises NMI. The CPU's NMI is edge-triggered, so the simulator interrupts the CPU only when the line goes from low to high.</li>
+<li><b>Controller</b> ($4016): write 1 then 0 to latch 8 buttons, then each read shifts out one: A, B, Select, Start, Up, Down, Left, Right.</li>
+<li><b>Cartridge</b>: mapper 0 (NROM) only: 16 or 32 KB of program ROM + 8 KB of pattern ROM, no bank switching.</li>
+</ul>
+</bi>
+
+<h2 id="status"><span class="num">5.9</span>⟪状态与下一步¦Status and next steps⟫</h2>
+<div class="tw"><table>
+<tr><th>⟪阶段¦Stage⟫</th><th>⟪内容¦What⟫</th><th>⟪检查¦Check⟫</th><th>⟪状态¦State⟫</th></tr>
+<tr><td>1</td><td>⟪C++ 6502¦C++ 6502⟫</td><td>⟪nestest 8991 行全部一致（寄存器 + 周期）¦nestest: all 8,991 lines match (registers + cycles)⟫</td><td><span class="badge ok">⟪完成¦done⟫</span></td></tr>
+<tr><td>2</td><td>⟪PPU：寄存器、名称表、调色板、卷屏、背景移位寄存器¦PPU: registers, nametables, palette, scrolling, background shifters⟫</td><td>⟪nestest 菜单正确显示¦nestest menu renders⟫</td><td><span class="badge ok">⟪完成¦done⟫</span></td></tr>
+<tr><td>3</td><td>⟪精灵、精灵 0 命中、OAM DMA、vblank NMI¦Sprites, sprite 0 hit, OAM DMA, vblank NMI⟫</td><td>⟪Thwaite、Concentration Room 可以玩（标题、菜单、游戏、分屏）¦Thwaite and Concentration Room play (title, menus, game, split screen)⟫</td><td><span class="badge ok">⟪完成¦done⟫</span></td></tr>
+<tr><td>4</td><td>⟪更多映射器（MMC1、UxROM、CNROM、MMC3）、APU 声音、分摊式精灵求值¦More mappers (MMC1, UxROM, CNROM, MMC3), APU sound, spread-out sprite evaluation⟫</td><td></td><td><span class="badge amb">⟪下一步¦next⟫</span></td></tr>
+</table></div>
+<pre data-lang="sh">scripts/fetch_roms.sh                       # nestest + two free homebrew games, SHA-256 checked
+cd nes && ./build.sh
+./obj_dir/nes roms/homebrew/thwaite.nes     # arrows, X = A, Z = B, Enter = Start, Tab = Select, Esc quits
+./obj_dir/nes roms/homebrew/croom.nes -headless 300 -shots 100 -input "100-104:8"   # scripted, saves PPM frames
+cd tests && c++ -std=c++17 -O2 -I../cpu nestest.cpp -o nestest && ./nestest ../roms/nestest</pre>

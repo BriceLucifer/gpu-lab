@@ -2,8 +2,9 @@
 #   make            build all simulators (needs verilator, sdl2; see README)
 #   make test       build, download ROMs, run all checks against tests/golden.txt
 #   make golden     re-record tests/golden.txt (only after a change you have verified)
+#   make site       regenerate the bilingual guide (guide/src -> guide/*.html)
 #   make clean      remove build outputs
-.PHONY: all tinygpu guide nes fpga-gpu roms test golden clean
+.PHONY: all tinygpu guide nes fpga-gpu roms site test golden clean
 
 all: tinygpu guide nes fpga-gpu
 
@@ -22,6 +23,9 @@ fpga-gpu:
 
 roms:
 	scripts/fetch_roms.sh
+
+site:
+	python3 guide/build.py
 
 test: all roms
 	tests/run_tests.sh

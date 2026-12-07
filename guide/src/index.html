@@ -1,0 +1,114 @@
+<!--meta
+title_zh: 从一颗真实流片的 GPU 出发
+title_en: Start from a GPU that was really made
+desc_zh: GPU 硬件实验室：在电脑上运行真实流片的 TinyGPU v2，读懂、改造、提速，再自己设计 FPGA 级 GPU 和 NES 游戏芯片。中英双语。
+toc: no
+desc_en: A hands-on GPU hardware lab: run the taped-out TinyGPU v2 on a laptop, understand it, modify and speed it up, then design an FPGA-class GPU and an NES game chip. Chinese and English.
+-->
+<section class="hero">
+<div>
+<p class="kicker">linear-gpu-lab</p>
+<h1>⟪从一颗真实流片的 GPU 出发，自己做 GPU¦Build GPUs, starting from one that was really made⟫</h1>
+<bi>
+<p class="lead">TinyGPU v2 是一颗做成了真芯片的 3D GPU：24 根引脚、25 MHz、约 24 万个晶体管。这个实验室用 Verilator 把它的硬件代码在电脑上逐时钟跑起来，然后带你读懂它、改造它、给它提速，最后从白纸开始设计自己的 GPU 和游戏芯片。</p>
+||
+<p class="lead">TinyGPU v2 is a 3D GPU that became a real chip: 24 pins, 25 MHz, about 240,000 transistors. This lab runs its hardware description clock by clock on a laptop with Verilator, then walks you through understanding it, modifying it and speeding it up, and finally designing your own GPU and game chip from a blank page.</p>
+</bi>
+<p><a class="card" style="display:inline-flex;padding:10px 16px;margin-right:8px" href="gpu.html"><b>⟪从第 1 章开始读 →¦Start with chapter 1 →⟫</b></a> <a href="https://github.com/BriceLucifer/gpu-lab">⟪GitHub 仓库¦GitHub repository⟫</a></p>
+</div>
+<figure class="shot"><img class="px" src="img/globe.gif" alt="TinyGPU v2 rendering a spinning globe" width="320" height="240"><figcaption>⟪TinyGPU v2 的 Verilog 在仿真里渲染 NASA Blue Marble 地球，约 10 帧/秒¦TinyGPU v2's Verilog rendering NASA's Blue Marble in simulation, about 10 fps⟫</figcaption></figure>
+</section>
+
+<div class="stats">
+<div class="stat-tile"><b>1.5–2.4×</b>⟪更快的渲染管线，每一帧逐像素不变¦faster pipeline, every frame pixel-identical⟫</div>
+<div class="stat-tile"><b>2047</b>⟪三角形上限（原来 1023）+ 可编程调色板¦triangle limit (was 1023) + programmable palette⟫</div>
+<div class="stat-tile"><b>925 <small>fps</small></b>⟪自己设计的 FPGA 级 GPU，3968 个三角形¦for our own FPGA-class GPU, 3,968 triangles⟫</div>
+<div class="stat-tile"><b>8991/8991</b>⟪nestest 日志行，C++ 6502 周期精确¦nestest log lines: a cycle-exact C++ 6502⟫</div>
+</div>
+
+<bi>
+<p>右上角可以切换语言：<b>中文</b>、<b>EN</b>，或者 <b>对照</b>（中英并排，适合对照学习技术英语）。你的选择会被记住。</p>
+||
+<p>Switch languages at the top right: <b>中文</b>, <b>EN</b>, or <b>对照</b> (Chinese and English side by side, useful for learning technical vocabulary in both). Your choice is remembered.</p>
+</bi>
+
+<h2 id="path">⟪学习路线¦The path⟫</h2>
+<div class="path">
+<a class="card" href="gpu.html"><img src="img/earth.png" alt="" width="640" height="480"><span class="n">⟪第 1 章¦CHAPTER 1⟫</span><h3>⟪GPU 是怎么做的¦How the GPU works⟫</h3><p>⟪引脚预算、内存布局、总线分时、定点数、边函数光栅化，以及每个设计背后的取舍。¦Pin budget, memory map, bus time sharing, fixed point, edge-function rasterisation, and the tradeoff behind every decision.⟫</p><span class="tag">⟪4 个交互图¦4 interactive figures⟫</span></a>
+<a class="card" href="emulator.html"><img src="img/teapot.png" alt="" width="640" height="480"><span class="n">⟪第 2 章¦CHAPTER 2⟫</span><h3>⟪从零手写仿真器¦Write the emulator⟫</h3><p>⟪6 步、约 300 行 C++：时钟、VGA、QSPI 闪存和内存、一个真实的时序 bug、手柄。¦6 steps, ~300 lines of C++: clock, VGA, QSPI flash and RAM, a real timing bug, the gamepad.⟫</p><span class="tag">⟪每步都有可验证的检查点¦a verifiable checkpoint per step⟫</span></a>
+<a class="card" href="optimize.html"><img src="img/jupiter_pal.png" alt="" width="640" height="480"><span class="n">⟪第 3 章¦CHAPTER 3⟫</span><h3>⟪改造与优化¦Modify and optimise⟫</h3><p>⟪三角形翻倍、调色板、先测量再优化的五项提速，以及 CPU + GPU 的游戏和地图。¦Twice the triangles, a palette, five measured speed-ups, and CPU + GPU game and map demos.⟫</p><span class="tag">⟪改 Verilog，几秒后看到效果¦edit Verilog, see it seconds later⟫</span></a>
+<a class="card" href="fpga-gpu.html"><img src="img/fpga_earth.png" alt="" width="320" height="240"><span class="n">⟪第 4 章¦CHAPTER 4⟫</span><h3>⟪设计自己的 GPU¦Design your own GPU⟫</h3><p>⟪预算换成一块 FPGA：片内双口显存、命令端口、亚像素、4 条像素通道、流水线冒险。¦With an FPGA's budget: on-chip dual-port memory, a command port, subpixels, 4 pixel lanes, pipeline hazards.⟫</p><span class="tag">⟪235 → 925 帧/秒¦235 → 925 fps⟫</span></a>
+<a class="card" href="nes.html"><img src="img/thwaite_play.png" alt="" width="256" height="240"><span class="n">⟪第 5 章¦CHAPTER 5⟫</span><h3>⟪NES 游戏芯片¦The NES game chip⟫</h3><p>⟪没有帧缓冲的 GPU：Verilog 写的 PPU、C++ 写的 6502，跑真正的自制游戏。¦A GPU with no frame buffer: a Verilog PPU and a C++ 6502 running real homebrew games.⟫</p><span class="tag">⟪追着电子束画像素¦racing the beam⟫</span></a>
+<a class="card" href="learn.html"><img src="img/map.png" alt="" width="320" height="240"><span class="n">⟪第 6 章¦CHAPTER 6⟫</span><h3>⟪延伸阅读与练习¦Reading and exercises⟫</h3><p>⟪书单、学习顺序、由易到难的练习，以及所有命令的速查表。¦A reading list, a study order, graded exercises, and a cheat sheet of every command.⟫</p><span class="tag">⟪从这里走向 CUDA 和真芯片¦on to CUDA and real chips⟫</span></a>
+</div>
+
+<h2 id="start">⟪快速开始（macOS）¦Quick start (macOS)⟫</h2>
+<pre data-lang="sh">brew install verilator sdl2 uv
+git clone https://github.com/BriceLucifer/gpu-lab.git linear-gpu-lab && cd linear-gpu-lab
+make          # build every simulator
+make test     # download the test ROMs, run every check
+
+cd tinygpu-v2/verilator_sim && ./obj_dir/tinygpu_v2 ../3Dmodels/globe_1368_bluemarble.bin   # TinyGPU globe
+./obj_dir/tinygpu_v2 -game                                                                  # a 3D game
+cd ../../nes && ./obj_dir/nes roms/homebrew/thwaite.nes                                     # NES game
+cd ../fpga-gpu && ./obj_dir/fpga_gpu                                                        # our own GPU</pre>
+<bi>
+<p>Linux 上用发行版的 <code>verilator</code>（5.x）、<code>libsdl2-dev</code> 和 <code>uv</code> 也可以，但没有测试过。</p>
+||
+<p>On Linux, your distribution's <code>verilator</code> (5.x), <code>libsdl2-dev</code> and <code>uv</code> should work too, but that is untested.</p>
+</bi>
+
+<h2 id="verify">⟪所有结论都能复现¦Every claim is checked⟫</h2>
+<bi>
+<p>这个实验室的原则是：<b>只写测得出来的东西</b>。<code>make test</code> 会编译全部项目，下载 ROM（带 SHA-256 校验），然后检查：</p>
+<ul>
+<li>精确数字：TinyGPU 读闪存的次数（10913 = 1 + 992 × 11）、教程第 1 步的扫描行数、nestest 的 8991 行日志、FPGA GPU 的三角形统计。</li>
+<li>教程第 6 步的画面和完整版仿真器<b>逐字节相同</b>。</li>
+<li>其余画面和 <code>tests/golden.txt</code> 里记录的 SHA-256 比对。</li>
+<li>本网站由 <code>guide/build.py</code> 生成，代码片段直接取自仓库源码；测试会检查网页和源码没有脱节。</li>
+</ul>
+<p>本站所有截图和动图都来自仿真器的真实输出（<code>guide/tools/make_images.py</code> 可以重新生成）。</p>
+||
+<p>The rule of this lab: <b>only write what can be measured</b>. <code>make test</code> builds every project, downloads the ROMs (SHA-256 checked), and verifies:</p>
+<ul>
+<li>Exact numbers: TinyGPU's flash read count (10913 = 1 + 992 × 11), the line count of tutorial step 1, all 8,991 lines of the nestest log, the FPGA GPU's triangle statistics.</li>
+<li>Tutorial step 6 renders <b>byte-identical</b> frames to the full simulator.</li>
+<li>Other frames against SHA-256 hashes recorded in <code>tests/golden.txt</code>.</li>
+<li>This site is generated by <code>guide/build.py</code>, with code excerpts taken straight from the repository; the tests check that pages and sources have not drifted apart.</li>
+</ul>
+<p>Every screenshot and animation on this site is real simulator output (<code>guide/tools/make_images.py</code> regenerates them).</p>
+</bi>
+
+<h2 id="repo">⟪仓库里有什么¦What's in the repository⟫</h2>
+<div class="tw"><table>
+<tr><th>⟪目录¦Folder⟫</th><th>⟪内容¦Contents⟫</th></tr>
+<tr><td><code>tinygpu-v2/</code></td><td>⟪TinyGPU v2（Tiny Tapeout 芯片）+ 仿真器 + 硬件改造（源码里标 MOD）+ 游戏和地图演示 + 模型工具¦TinyGPU v2 (a Tiny Tapeout chip) + simulator + hardware mods (marked MOD) + game and map demos + model tools⟫</td></tr>
+<tr><td><code>guide/</code></td><td>⟪本网站：<code>src/</code> 是源文件，<code>steps/</code> 是仿真器教程每一步的参考代码¦This site: <code>src/</code> holds the sources, <code>steps/</code> the reference code of each emulator step⟫</td></tr>
+<tr><td><code>fpga-gpu/</code></td><td>⟪自己设计的 FPGA 级 GPU：<code>rtl/</code> Verilog、<code>sim/</code> 主机程序、<code>tools/</code> 纹理工具¦Our FPGA-class GPU: <code>rtl/</code> Verilog, <code>sim/</code> host, <code>tools/</code> texture tool⟫</td></tr>
+<tr><td><code>nes/</code></td><td>⟪NES：<code>cpu/</code> C++ 6502、<code>ppu/</code> Verilog PPU、<code>sim/</code> 板子、<code>tests/</code> nestest¦NES: <code>cpu/</code> C++ 6502, <code>ppu/</code> Verilog PPU, <code>sim/</code> the board, <code>tests/</code> nestest⟫</td></tr>
+<tr><td><code>tests/</code>, <code>scripts/</code></td><td>⟪<code>make test</code> 的检查和下载 ROM 的脚本¦<code>make test</code>'s checks and the ROM download script⟫</td></tr>
+</table></div>
+
+<h2 id="status">⟪状态和限制¦Status and limits⟫</h2>
+<bi>
+<ul>
+<li>所有结果都来自 Verilator 仿真，还没有在 FPGA 上综合或上板。FPGA GPU 的 50 MHz 是设计目标，不是实测值。</li>
+<li>TinyGPU v2：模型只要有部分移出屏幕，芯片就会卡死（上游的已知限制，第 1 章 1.11 解释了原因）。</li>
+<li>NES：只支持 0 号映射器（NROM），还没有声音。</li>
+<li>画面哈希是在 macOS arm64 上记录的。硬件仿真是整数精确的，但 FPGA GPU 和几个演示的主机端用了浮点，换编译器或 CPU 后画面可能有细微差别。</li>
+</ul>
+||
+<ul>
+<li>All results come from Verilator simulation; nothing has been synthesised or run on an FPGA yet. The FPGA GPU's 50 MHz is a target, not a measurement.</li>
+<li>TinyGPU v2 hangs when part of a model leaves the screen (a known upstream limitation; chapter 1, 1.11 explains why).</li>
+<li>NES: mapper 0 (NROM) only, no sound yet.</li>
+<li>Frame hashes were recorded on macOS arm64. Hardware simulation is integer-exact, but the FPGA GPU host and some demos use floating point, so another compiler or CPU may change those frames slightly.</li>
+</ul>
+</bi>
+
+<h2 id="credits">⟪致谢与许可证¦Credits and licence⟫</h2>
+<bi>
+<p>本仓库自己的代码和文档使用 Apache-2.0。TinyGPU v2 来自 <b>Matt Pongsagon Vichitvejpaisal</b>（Apache-2.0），其中个别文件有自己的许可证（<code>slowmpy.v</code> 是 GPL-3.0，<code>div.v</code> 是 MIT），详见 <a href="https://github.com/BriceLucifer/gpu-lab/blob/main/NOTICE">NOTICE</a>。感谢 Will Green（Project F）、Dan Gisselquist（ZipCPU）、Michael Bell、Pat Deegan 写的 TinyGPU 用到的模块；Kevin Horton 的 nestest；Damian Yerrick 的 Thwaite 和 Concentration Room；NASA Goddard 的 Blue Marble（公有领域）；以及 NESdev Wiki 社区。仓库里不包含任何游戏 ROM。</p>
+||
+<p>This repository's own code and documentation are Apache-2.0. TinyGPU v2 is by <b>Matt Pongsagon Vichitvejpaisal</b> (Apache-2.0); a few of its files carry their own licences (<code>slowmpy.v</code> is GPL-3.0, <code>div.v</code> MIT), see <a href="https://github.com/BriceLucifer/gpu-lab/blob/main/NOTICE">NOTICE</a>. Thanks to Will Green (Project F), Dan Gisselquist (ZipCPU), Michael Bell and Pat Deegan for modules TinyGPU uses; Kevin Horton for nestest; Damian Yerrick for Thwaite and Concentration Room; NASA Goddard for Blue Marble (public domain); and the NESdev Wiki community. The repository contains no game ROMs.</p>
+</bi>
