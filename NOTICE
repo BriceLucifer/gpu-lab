@@ -1,0 +1,32 @@
+linear-gpu-lab
+Copyright 2026 Brice
+
+Unless a file says otherwise, the code and documentation in this repository are licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+This repository includes or is derived from the following third-party work:
+
+TinyGPU v2 (tinygpu-v2/)
+  Copyright Matt Pongsagon Vichitvejpaisal, Apache License 2.0
+  https://github.com/pongsagon/tt_um_pongsagon_tinygpu_v2
+  Modified in this repository; see tinygpu-v2/MODIFICATIONS.md.
+  It contains files with their own licenses, kept with their headers:
+    src/slowmpy.v                Dan Gisselquist / Gisselquist Technology (ZipCPU), GPL-3.0
+                                 (no longer instantiated by the modified design; kept as upstream ships it)
+    src/div.v, src/fastdiv.v     Will Green / Project F, MIT (fastdiv.v is a modified copy)
+    src/gamepad_pmod.v           Pat Deegan / Psychogenic Technologies, Apache-2.0
+    src/spi_flash_controller.v   based on Michael Bell's tt07-rle-vga, Apache-2.0
+  3D models in tinygpu-v2/3Dmodels/ come from upstream (earth_960_tex: adapted from
+  "PS1 style low poly Earth" by albert_buscio on Sketchfab, as credited upstream).
+
+NASA Blue Marble (tinygpu-v2/3Dmodels/source/, fpga-gpu/assets/earth_tex.bin, the globe models)
+  "Blue Marble: Land Surface, Shallow Water, and Shaded Topography",
+  Reto Stöckli / NASA Goddard Space Flight Center and others. Public domain.
+  https://visibleearth.nasa.gov/view.php?id=57752
+
+NES ROMs are not included. scripts/fetch_roms.sh downloads them from their authors:
+  nestest       Kevin Horton
+  Thwaite       Damian Yerrick, GPL-3.0, https://github.com/pinobatch/thwaite-nes
+  Concentration Room   Damian Yerrick, GPL-3.0, https://github.com/pinobatch/croom-nes
+
+The NES colour palette table in nes/sim/nes_sim.cpp is the commonly used 2C02 palette.

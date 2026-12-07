@@ -1,0 +1,18 @@
+# build outputs
+obj_dir/
+obj_*/
+__pycache__/
+*.o
+# simulator outputs
+*.ppm
+shot_*.bmp
+tests/out/
+# downloaded at build time (scripts/fetch_roms.sh)
+nes/roms/
+# model converter build / work folders
+tinygpu-v2/OBJconverter/main
+tinygpu-v2/OBJconverter/includes/
+tinygpu-v2/OBJconverter/input_model/
+tinygpu-v2/OBJconverter/output/
+.DS_Store
+nes/tests/nestest

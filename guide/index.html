@@ -1,0 +1,2868 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从零手搓 TinyGPU v2 仿真器</title><style>
+:root{--bg:#fbfaf7;--fg:#1d1d1f;--mut:#5f6368;--line:#e3e1db;--card:#ffffff;--acc:#2f6fdb;--acc-t:rgba(47,111,219,.10);
+--code:#f4f2ec;--add:#e6f4ea;--addf:#137333;--del:#fce8e6;--delf:#a50e0e;--warn:#fff6e0;--warnl:#e3a008;}
+@media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#e8e8ea;--mut:#a0a4ab;--line:#2d2f34;--card:#1d1f23;--acc:#7aa7ff;--acc-t:rgba(122,167,255,.14);
+--code:#202227;--add:#16301f;--addf:#7ee2a0;--del:#3a1a1a;--delf:#ff9b9b;--warn:#2e2614;--warnl:#e3a008;}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",sans-serif}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:14px}
+nav a{display:block;color:var(--mut);text-decoration:none;padding:3px 8px;border-radius:6px}nav a:hover{background:var(--acc-t);color:var(--fg)}
+nav .lvl2{padding-left:22px;font-size:13px}nav h2{font-size:13px;letter-spacing:.06em;color:var(--mut);margin:0 0 10px 8px}
+main{padding:40px 56px 120px;max-width:920px}
+h1{font-size:32px;line-height:1.3;margin:0 0 8px}h2{font-size:24px;margin:56px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:18px;margin:32px 0 8px}p,li{max-width:46em}.lead{font-size:18px;color:var(--mut)}
+code{font:13.5px/1.6 "SF Mono",Menlo,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+pre.code{position:relative;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow:auto;max-height:560px}
+pre.code code{background:none;padding:0;white-space:pre}
+.copy{position:absolute;top:8px;right:8px;font-size:12px;border:1px solid var(--line);background:var(--card);color:var(--mut);border-radius:6px;padding:2px 8px;cursor:pointer}
+.diffcode span{display:block}.diffcode .add{background:var(--add);color:var(--addf)}.diffcode .del{background:var(--del);color:var(--delf)}
+.diffcode .hunk{color:var(--acc);margin-top:6px}.diffcode .ctx{color:var(--mut)}.diffcode .file{font-weight:700;margin-top:12px;color:var(--fg)}
+details{margin:14px 0;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+details>summary{cursor:pointer;padding:10px 14px;font-weight:600}details>*:not(summary){margin:0 14px 14px}
+details.diff pre,details.full pre{margin:0 12px 12px}
+table{border-collapse:collapse;margin:14px 0;font-size:14.5px;width:100%}th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--code)}td code{font-size:12.5px}
+.check{border-left:4px solid var(--acc);background:var(--acc-t);padding:12px 16px;border-radius:0 8px 8px 0;margin:18px 0}
+.check b:first-child{display:block;margin-bottom:4px}
+.warn{border-left:4px solid var(--warnl);background:var(--warn);padding:12px 16px;border-radius:0 8px 8px 0;margin:18px 0}
+figure{margin:18px 0}figure img{max-width:100%;border-radius:6px;image-rendering:pixelated;background:#000}
+figcaption{font-size:14px;color:var(--mut);margin-top:6px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pair figure{margin:0}
+.dia{width:100%;height:auto;margin:10px 0}
+.dia .t-title{font-size:15px;font-weight:600;fill:var(--fg)}.dia .t-name{font-size:14px;font-weight:600;fill:var(--fg)}
+.dia .t-sub{font-size:12.5px;fill:var(--mut)}.dia .t-small{font-size:11.5px;fill:var(--mut)}
+.dia .t-mono{font:12px Menlo,monospace;fill:var(--fg)}.dia .t-seg{font-size:11.5px;fill:var(--fg)}
+.dia .box{fill:none;stroke:var(--mut);stroke-width:1.25}.dia .accent{fill:var(--acc-t);stroke:var(--acc);stroke-width:2}
+.dia .line{stroke:var(--mut);stroke-width:1.25;fill:none}.dia .fillaxis{fill:var(--mut)}
+.dia .seg{stroke:var(--mut);stroke-width:1}.dia .c1{fill:rgba(47,111,219,.22)}.dia .c2{fill:rgba(19,115,51,.20)}
+.dia .c3{fill:rgba(160,160,160,.22)}.dia .c4{fill:rgba(227,160,8,.28)}.dia .c5{fill:rgba(200,60,60,.22)}
+.task{list-style:none;padding-left:0}.task li{padding-left:28px;position:relative}.task li:before{content:"☐";position:absolute;left:4px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav{display:none}main{padding:24px 18px}.pair{grid-template-columns:1fr}}
+</style></head>
+<body><div class="layout"><nav><h2>目录</h2>
+<a href="#goal">0. 你会做出什么</a>
+<a href="#setup">1. 环境准备</a>
+<a href="#verilator">2. Verilator 是怎么回事</a>
+<a href="#s1">3. 第 1 步：时钟与复位</a>
+<a href="#s2">4. 第 2 步：VGA 显示</a>
+<a href="#s3">5. 第 3 步：QSPI 闪存</a>
+<a href="#s4">6. 第 4 步：QSPI 内存</a>
+<a href="#s5">7. 第 5 步：黑屏之谜</a>
+<a href="#s6">8. 第 6 步：手柄与收尾</a>
+<a href="#mods">9. 硬件改造</a>
+<a class="lvl2" href="#mod1">改造 1：2047 个三角形</a>
+<a class="lvl2" href="#mod2">改造 2：可编程调色板</a>
+<a class="lvl2" href="#mod3">改造 3：平滑与截图</a>
+<a class="lvl2" href="#limits">为什么不能更精细</a>
+<a href="#how">10. GPU 是怎么工作的</a>
+<a href="#perf">11. 性能优化</a>
+<a class="lvl2" href="#perf-measure">先测量</a>
+<a class="lvl2" href="#perf-opt">五项优化</a>
+<a class="lvl2" href="#perf-limit">30 / 60 帧和 NVIDIA</a>
+<a class="lvl2" href="#game">跑一个游戏</a>
+<a href="#books">12. 推荐阅读与自学</a>
+<a href="#ex">13. 练习</a>
+<a href="#ref">14. 速查与清理</a>
+</nav><main>
+<h1>从零手搓 TinyGPU v2 仿真器</h1>
+<p class="lead">用 Verilator 把一颗真实流片的 GPU 的 Verilog 源码变成 C++，再用大约 300 行 C++ 扮演它周围的闪存、内存、显示器和手柄，在 Mac 上看它渲染 3D 模型。</p>
+<p>2026-12-05 · 所有代码都在本机编译、运行，并和完整版仿真器逐像素比对过。 · 源码：<a href="https://github.com/BriceLucifer/gpu-lab">github.com/BriceLucifer/gpu-lab</a></p>
+
+<h2 id="goal">0. 你会做出什么</h2>
+<p>做完 6 步，你会得到一个 Mac 上的窗口程序：它逐个时钟周期地运行 TinyGPU v2 的硬件代码，把 GPU 的 VGA 输出画出来。你还能用键盘当手柄来旋转模型。</p>
+<div class="pair">
+<figure><img src="img/earth.png" alt="地球"><figcaption>960 个三角形、带纹理的地球（原版硬件）</figcaption></figure>
+<figure><img src="img/jupiter_pal.png" alt="木星"><figcaption>改造后：可编程调色板 + 抖动的木星</figcaption></figure>
+</div>
+
+<svg viewBox="0 0 760 360" role="img" aria-label="仿真器架构：Verilator 生成的 GPU 在中间，C++ 写的外围芯片模型围着它" class="dia">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fillaxis"/></marker></defs>
+<text x="24" y="30" class="t-title">GPU 只认引脚：仿真器的工作就是在引脚另一头扮演所有外围硬件</text>
+<rect x="270" y="60" width="220" height="250" rx="8" class="box accent"/>
+<text x="380" y="88" class="t-name" text-anchor="middle">GPU（Verilog 源码）</text>
+<text x="380" y="108" class="t-sub" text-anchor="middle">Verilator 编译成 C++ 类</text>
+<text x="380" y="126" class="t-sub" text-anchor="middle">Vtt_um_pongsagon_tinygpu_v2</text>
+<text x="380" y="160" class="t-mono" text-anchor="middle">top-&gt;clk / rst_n / ena</text>
+<text x="380" y="184" class="t-mono" text-anchor="middle">top-&gt;uio_out  (8 位, GPU 输出)</text>
+<text x="380" y="204" class="t-mono" text-anchor="middle">top-&gt;uio_in   (8 位, GPU 输入)</text>
+<text x="380" y="228" class="t-mono" text-anchor="middle">top-&gt;uo_out   (8 位, VGA)</text>
+<text x="380" y="252" class="t-mono" text-anchor="middle">top-&gt;ui_in    (8 位, 手柄等)</text>
+<text x="380" y="286" class="t-sub" text-anchor="middle">每个周期: clk=1 eval, clk=0 eval</text>
+<rect x="24" y="60" width="200" height="74" rx="8" class="box"/>
+<text x="124" y="88" class="t-name" text-anchor="middle">QSPI 闪存 16 MB</text>
+<text x="124" y="108" class="t-sub" text-anchor="middle">存 3D 模型 .bin</text>
+<text x="124" y="124" class="t-sub" text-anchor="middle">命令 EBh 四线读</text>
+<rect x="24" y="152" width="200" height="90" rx="8" class="box"/>
+<text x="124" y="180" class="t-name" text-anchor="middle">QSPI 内存 8 MB</text>
+<text x="124" y="200" class="t-sub" text-anchor="middle">前/后缓冲、深度缓冲、</text>
+<text x="124" y="216" class="t-sub" text-anchor="middle">三角形和纹理</text>
+<text x="124" y="232" class="t-sub" text-anchor="middle">命令 35h / 0Bh / 02h</text>
+<path d="M224 97 H262" class="line" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<path d="M224 197 H262" class="line" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<text x="243" y="150" class="t-small" text-anchor="middle">uio</text>
+<rect x="536" y="60" width="200" height="90" rx="8" class="box"/>
+<text x="636" y="88" class="t-name" text-anchor="middle">VGA 显示器</text>
+<text x="636" y="108" class="t-sub" text-anchor="middle">读 uo_out 的颜色位</text>
+<text x="636" y="124" class="t-sub" text-anchor="middle">画进 SDL 窗口</text>
+<text x="636" y="140" class="t-sub" text-anchor="middle">320×240 放大 3 倍</text>
+<rect x="536" y="176" width="200" height="74" rx="8" class="box"/>
+<text x="636" y="204" class="t-name" text-anchor="middle">SNES 手柄</text>
+<text x="636" y="224" class="t-sub" text-anchor="middle">键盘 → 12 位串行</text>
+<text x="636" y="240" class="t-sub" text-anchor="middle">ui_in[6:4]</text>
+<path d="M498 105 H528" class="line" marker-end="url(#ar)"/>
+<path d="M528 213 H498" class="line" marker-end="url(#ar)"/>
+<text x="24" y="340" class="t-sub">左右两边都是你用 C++ 写的“行为模型”：不模拟晶体管，只在引脚上表现得和真芯片一样。</text>
+</svg>
+
+<p>整个教程只有一个核心思想：<b>GPU 只认引脚</b>。它不知道外面连的是真芯片还是一段 C++，只要引脚上的电平按协议变化就行。所以写仿真器就是在引脚的另一头，按数据手册规定的协议扮演每一个外围芯片。</p>
+<table>
+<tr><th>步骤</th><th>加什么</th><th>做完能看到什么</th></tr>
+<tr><td>1</td><td>实例化 GPU、时钟、复位</td><td>终端打印数到的 2500 行、4 帧，和理论值一致</td></tr>
+<tr><td>2</td><td>VGA 显示（SDL 窗口）</td><td>一个黑窗口（还没有内存，黑是对的）</td></tr>
+<tr><td>3</td><td>QSPI 闪存模型</td><td>调试日志里 GPU 发出 <code>EBh</code> 读命令</td></tr>
+<tr><td>4</td><td>QSPI 内存模型</td><td>日志里出现内存读写，但屏幕还是黑的</td></tr>
+<tr><td>5</td><td>时序修复 + 无窗口模式</td><td>茶壶出来了</td></tr>
+<tr><td>6</td><td>手柄、截图、平滑、帧率</td><td>完整版仿真器</td></tr>
+</table>
+
+<h2 id="setup">1. 环境准备</h2>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>brew install verilator sdl2      # 仿真器需要
+brew install uv                  # 跑调色板工具（Python），不往系统里装包
+git clone https://github.com/BriceLucifer/gpu-lab.git linear-gpu-lab   # TinyGPU v2 源码已经包含在 tinygpu-v2/ 里
+cd linear-gpu-lab</code></pre>
+<p>目录结构：</p>
+<pre class="code" data-lang="text"><button class="copy">复制</button><code>linear-gpu-lab/
+├── tinygpu-v2/                    GPU 源码（作者的仓库 + 我们的改动，见 MODIFICATIONS.md）
+│   ├── src/                       Verilog：project.v 顶层、vsfs.v 渲染管线、spi_flash_controller.v ...
+│   ├── 3Dmodels/                  模型文件 .bin（闪存镜像）
+│   ├── OBJconverter/              OBJ → .bin 转换工具、palette_tool.py
+│   └── verilator_sim/             完整版仿真器（参考答案）
+└── guide/                         本教程
+    ├── index.html
+    └── steps/                     step1.cpp … step6.cpp + build.sh（每一步的参考代码）</code></pre>
+<div class="check"><b>怎么学</b>建一个自己的文件夹，比如 <code>linear-gpu-lab/my-emu/</code>，把 <code>steps/build.sh</code> 复制进去，把里面的 <code>SRC=../../</code> 改成 <code>SRC=../</code>；代码里默认模型路径的 <code>../../</code> 也同样改成 <code>../</code>。然后每一步自己敲代码，卡住了再展开参考代码。每一步的“改动”框只显示相对上一步新增的部分，照着敲就行。</div>
+
+<h2 id="verilator">2. Verilator 是怎么回事</h2>
+<p>Verilator 把 Verilog 翻译成 C++。顶层模块 <code>tt_um_pongsagon_tinygpu_v2</code> 会变成一个类 <code>Vtt_um_pongsagon_tinygpu_v2</code>：</p>
+<ul>
+<li><b>每个端口是一个成员变量</b>。<code>input wire [7:0] ui_in</code> 变成 <code>top-&gt;ui_in</code>，你给它赋值，就相当于给芯片的引脚加电平。<code>output</code> 端口你只能读。</li>
+<li><b><code>eval()</code> 让电路算一次</b>。你改了输入（包括时钟），调用 <code>eval()</code>，电路就会更新：组合逻辑重新计算；如果时钟出现了上升沿，所有 <code>always @(posedge clk)</code> 块执行一次。</li>
+<li><b>一个时钟周期 = 两次 eval</b>：<code>clk=1; eval();</code> 是上升沿，<code>clk=0; eval();</code> 是下降沿。这个设计用到了下降沿（QSPI 的时钟），所以两次都要。</li>
+</ul>
+<p>编译脚本（<code>steps/build.sh</code>）：</p>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>#!/bin/sh
+# Build one step of the guide:  ./build.sh step1.cpp   -&gt;  ./obj_step1/sim
+# Verilator turns the GPU&#x27;s Verilog (SRC) into C++ and compiles it together with your .cpp.
+set -e
+cd &quot;$(dirname &quot;$0&quot;)&quot;
+SRC=../../tinygpu-v2/src
+STEP=$(basename &quot;$1&quot; .cpp)
+verilator -cc --exe --build -j 0 -O3 --x-assign fast --x-initial fast \
+  -Wno-fatal -Wno-WIDTH -Wno-UNUSED -Wno-DECLFILENAME \
+  -I$SRC --top-module tt_um_pongsagon_tinygpu_v2 \
+  $SRC/*.v &quot;$1&quot; -o sim --Mdir obj_$STEP \
+  -CFLAGS &quot;-O2 -std=c++17 $(sdl2-config --cflags)&quot; -LDFLAGS &quot;$(sdl2-config --libs)&quot;
+echo &quot;Built ./obj_$STEP/sim&quot;</code></pre>
+<table>
+<tr><th>参数</th><th>意思</th></tr>
+<tr><td><code>-cc --exe --build</code></td><td>生成 C++，连同你的 main 一起编译成可执行文件</td></tr>
+<tr><td><code>-O3 --x-assign fast --x-initial fast</code></td><td>为速度优化；未初始化的寄存器（Verilog 里的 X）按快速方式处理</td></tr>
+<tr><td><code>-Wno-fatal -Wno-WIDTH …</code></td><td>作者代码里有大量位宽不一致的写法，是故意的，不让警告中断编译</td></tr>
+<tr><td><code>--top-module</code></td><td>指定顶层模块</td></tr>
+<tr><td><code>-CFLAGS / -LDFLAGS</code></td><td>告诉编译器 SDL2 的头文件和库在哪里</td></tr>
+</table>
+
+<h2 id="s1">3. 第 1 步：时钟与复位</h2>
+<p>先只做最小的事：创建 GPU、复位、跑 200 万个周期，同时数 VGA 的行同步（HSync）和场同步（VSync）脉冲。看 <code>src/vga.v</code>：一行 800 个时钟周期，一帧 525 行，同步信号低电平有效。</p>
+<p>引脚是按位打包的。<code>uo_out</code> 的第 7 位是 HSync，第 3 位是 VSync，用 <code>&amp; 0x80</code>、<code>&amp; 0x08</code> 把它们取出来。数下降沿（从 1 变 0 的那一刻），就是数脉冲个数。</p>
+<details class="full"><summary>第 1 步完整参考代码：<code>steps/step1.cpp</code>（36 行）</summary><pre class="code" data-lang="cpp"><button class="copy">复制</button><code>// step1.cpp: create the GPU, clock it, reset it, and check the VGA sync pins.
+#include &lt;verilated.h&gt;
+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;   // generated by Verilator from src/project.v
+
+#include &lt;cstdio&gt;
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;   // the whole chip as one C++ object
+
+    // Every pin of the chip is a member variable.
+    top-&gt;ena = 1;      // always 1 on Tiny Tapeout
+    top-&gt;ui_in = 0;    // ui_in[2:0] = QSPI latency setting 0, no gamepad yet
+    top-&gt;uio_in = 0;   // nothing drives the QSPI data pins yet
+    top-&gt;rst_n = 0;    // reset is active low: hold it for a few cycles
+    for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }
+    top-&gt;rst_n = 1;
+
+    int lines = 0, frames = 0;
+    bool prev_hs = true, prev_vs = true;
+    for (long cycle = 0; cycle &lt; 2000000; cycle++) {
+        top-&gt;clk = 1; top-&gt;eval();     // rising edge: every always @(posedge clk) block runs
+        top-&gt;clk = 0; top-&gt;eval();     // falling edge
+        bool hs = top-&gt;uo_out &amp; 0x80;  // uo_out[7] = HSync, low during the sync pulse
+        bool vs = top-&gt;uo_out &amp; 0x08;  // uo_out[3] = VSync
+        if (prev_hs &amp;&amp; !hs) lines++;   // count falling edges
+        if (prev_vs &amp;&amp; !vs) frames++;
+        prev_hs = hs; prev_vs = vs;
+    }
+    printf(&quot;2000000 cycles -&gt; %d lines, %d frames\n&quot;, lines, frames);
+    printf(&quot;expected:         2000000/800 = 2500 lines, 2000000/(800*525) = 4.76 -&gt; 4 frames\n&quot;);
+
+    top-&gt;final();
+    delete top;
+    return 0;
+}</code></pre></details>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>./build.sh step1.cpp &amp;&amp; ./obj_step1/sim</code></pre>
+<div class="check"><b>检查点</b>输出 <code>2000000 cycles -&gt; 2500 lines, 4 frames</code>。2500 = 2000000 ÷ 800。帧数是 4，因为第一个 VSync 在第 490 行，200 万周期只够 4 次。数字对上了，说明时钟、复位和你对引脚的理解都没问题。</div>
+
+<h2 id="s2">4. 第 2 步：VGA 显示</h2>
+<p>颜色在 <code>uo_out</code> 里每个通道 2 位：<code>{HS, B0, G0, R0, VS, B1, G1, R1}</code>。高位（R1）在低 4 位，低位（R0）在高 4 位，所以红色 = <code>(bit0 &lt;&lt; 1) | bit4</code>。2 位能表示 0–3，乘以 85 就是 0–255。</p>
+<p><b>怎么知道当前是屏幕上哪个像素？</b>真显示器靠 HSync/VSync 对齐。我们取个巧：<code>vga.v</code> 的计数器在复位时清零，每个上升沿加 1。我们在 C++ 里用同样的规则数，两边就一直同步，不需要额外的引脚。</p>
+<p>这个设计只用 640×480 画面的左上角 320×240（看 <code>project.v</code> 里的 <code>setblack_</code>），所以我们只收集这一块，让 SDL 放大 3 倍显示。每一帧画完（扫描线刚离开图像区域，<code>vy == 240</code>）就刷新一次窗口。</p>
+<details class="diff" open><summary>相对上一步的改动：+60 行 / −21 行（绿色 = 新增，红色 = 删除，灰色 = 上下文）</summary><pre class="code diffcode"><code><span class="hunk">@@ -1,36 +1,75 @@</span>
+<span class="del">-// step1.cpp: create the GPU, clock it, reset it, and check the VGA sync pins.</span>
+<span class="add">+// step2.cpp: step 1 + read the VGA pins every cycle and draw them in an SDL window.</span>
+<span class="add">+#include &lt;SDL.h&gt;</span>
+<span class="ctx"> #include &lt;verilated.h&gt;</span>
+<span class="del">-#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;   // generated by Verilator from src/project.v</span>
+<span class="add">+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;</span>
+<span class="ctx"> </span>
+<span class="add">+#include &lt;cstdint&gt;</span>
+<span class="ctx"> #include &lt;cstdio&gt;</span>
+<span class="add">+#include &lt;vector&gt;</span>
+<span class="add">+</span>
+<span class="add">+// The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.</span>
+<span class="add">+static const int W = 320, H = 240;</span>
+<span class="ctx"> </span>
+<span class="ctx"> int main(int argc, char **argv) {</span>
+<span class="add">+    // ---- window: 3x bigger than the image, SDL scales it up for us</span>
+<span class="add">+    if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }</span>
+<span class="add">+    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 2)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="add">+                                       SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);</span>
+<span class="add">+    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);</span>
+<span class="add">+    SDL_RenderSetLogicalSize(ren, W, H);</span>
+<span class="add">+    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);</span>
+<span class="add">+    std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel</span>
+<span class="add">+</span>
+<span class="add">+    // ---- the chip, same as step 1</span>
+<span class="ctx">     Verilated::commandArgs(argc, argv);</span>
+<span class="del">-    auto *top = new Vtt_um_pongsagon_tinygpu_v2;   // the whole chip as one C++ object</span>
+<span class="del">-</span>
+<span class="del">-    // Every pin of the chip is a member variable.</span>
+<span class="del">-    top-&gt;ena = 1;      // always 1 on Tiny Tapeout</span>
+<span class="del">-    top-&gt;ui_in = 0;    // ui_in[2:0] = QSPI latency setting 0, no gamepad yet</span>
+<span class="del">-    top-&gt;uio_in = 0;   // nothing drives the QSPI data pins yet</span>
+<span class="del">-    top-&gt;rst_n = 0;    // reset is active low: hold it for a few cycles</span>
+<span class="add">+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;</span>
+<span class="add">+    top-&gt;ena = 1;</span>
+<span class="add">+    top-&gt;ui_in = 0;</span>
+<span class="add">+    top-&gt;uio_in = 0;</span>
+<span class="add">+    top-&gt;rst_n = 0;</span>
+<span class="ctx">     for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }</span>
+<span class="ctx">     top-&gt;rst_n = 1;</span>
+<span class="ctx"> </span>
+<span class="del">-    int lines = 0, frames = 0;</span>
+<span class="del">-    bool prev_hs = true, prev_vs = true;</span>
+<span class="del">-    for (long cycle = 0; cycle &lt; 2000000; cycle++) {</span>
+<span class="del">-        top-&gt;clk = 1; top-&gt;eval();     // rising edge: every always @(posedge clk) block runs</span>
+<span class="del">-        top-&gt;clk = 0; top-&gt;eval();     // falling edge</span>
+<span class="del">-        bool hs = top-&gt;uo_out &amp; 0x80;  // uo_out[7] = HSync, low during the sync pulse</span>
+<span class="del">-        bool vs = top-&gt;uo_out &amp; 0x08;  // uo_out[3] = VSync</span>
+<span class="del">-        if (prev_hs &amp;&amp; !hs) lines++;   // count falling edges</span>
+<span class="del">-        if (prev_vs &amp;&amp; !vs) frames++;</span>
+<span class="del">-        prev_hs = hs; prev_vs = vs;</span>
+<span class="add">+    // Our own copy of the beam position. src/vga.v resets x,y to 0 and steps them on</span>
+<span class="add">+    // every rising edge, so counting the same way keeps us in sync without extra pins.</span>
+<span class="add">+    int vx = 0, vy = 0;</span>
+<span class="add">+    bool quit = false;</span>
+<span class="add">+</span>
+<span class="add">+    while (!quit) {</span>
+<span class="add">+        // ---- rising edge</span>
+<span class="add">+        top-&gt;clk = 1; top-&gt;eval();</span>
+<span class="add">+        if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines</span>
+<span class="add">+</span>
+<span class="add">+        // uo_out = {HS, B0, G0, R0, VS, B1, G1, R1}: 2 bits per color, high bit in the low nibble</span>
+<span class="add">+        uint8_t u = top-&gt;uo_out;</span>
+<span class="add">+        if (vx &lt; W &amp;&amp; vy &lt; H) {</span>
+<span class="add">+            int r = ((u &gt;&gt; 0) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 4) &amp; 1);</span>
+<span class="add">+            int g = ((u &gt;&gt; 1) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 5) &amp; 1);</span>
+<span class="add">+            int b = ((u &gt;&gt; 2) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 6) &amp; 1);</span>
+<span class="add">+            fb[vy * W + vx] = (r * 85) &lt;&lt; 16 | (g * 85) &lt;&lt; 8 | (b * 85);   // 0..3 -&gt; 0..255</span>
+<span class="add">+        }</span>
+<span class="add">+</span>
+<span class="add">+        // ---- falling edge</span>
+<span class="add">+        top-&gt;clk = 0; top-&gt;eval();</span>
+<span class="add">+</span>
+<span class="add">+        // ---- once per frame, when the beam has just left the image: show it</span>
+<span class="add">+        if (vx == 0 &amp;&amp; vy == H) {</span>
+<span class="add">+            SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);</span>
+<span class="add">+            SDL_RenderClear(ren);</span>
+<span class="add">+            SDL_RenderCopy(ren, tex, nullptr, nullptr);</span>
+<span class="add">+            SDL_RenderPresent(ren);</span>
+<span class="add">+            SDL_Event e;</span>
+<span class="add">+            while (SDL_PollEvent(&amp;e)) if (e.type == SDL_QUIT) quit = true;</span>
+<span class="add">+            const Uint8 *k = SDL_GetKeyboardState(nullptr);</span>
+<span class="add">+            if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;</span>
+<span class="add">+        }</span>
+<span class="ctx">     }</span>
+<span class="del">-    printf(&quot;2000000 cycles -&gt; %d lines, %d frames\n&quot;, lines, frames);</span>
+<span class="del">-    printf(&quot;expected:         2000000/800 = 2500 lines, 2000000/(800*525) = 4.76 -&gt; 4 frames\n&quot;);</span>
+<span class="ctx"> </span>
+<span class="ctx">     top-&gt;final();</span>
+<span class="ctx">     delete top;</span>
+<span class="add">+    SDL_DestroyTexture(tex);</span>
+<span class="add">+    SDL_DestroyRenderer(ren);</span>
+<span class="add">+    SDL_DestroyWindow(win);</span>
+<span class="add">+    SDL_Quit();</span>
+<span class="ctx">     return 0;</span>
+<span class="ctx"> }</span></code></pre></details>
+<details class="full"><summary>第 2 步完整参考代码：<code>steps/step2.cpp</code>（75 行）</summary><pre class="code" data-lang="cpp"><button class="copy">复制</button><code>// step2.cpp: step 1 + read the VGA pins every cycle and draw them in an SDL window.
+#include &lt;SDL.h&gt;
+#include &lt;verilated.h&gt;
+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;
+
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;vector&gt;
+
+// The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.
+static const int W = 320, H = 240;
+
+int main(int argc, char **argv) {
+    // ---- window: 3x bigger than the image, SDL scales it up for us
+    if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }
+    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 2)&quot;, SDL_WINDOWPOS_CENTERED,
+                                       SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);
+    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+    SDL_RenderSetLogicalSize(ren, W, H);
+    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel
+
+    // ---- the chip, same as step 1
+    Verilated::commandArgs(argc, argv);
+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;
+    top-&gt;ena = 1;
+    top-&gt;ui_in = 0;
+    top-&gt;uio_in = 0;
+    top-&gt;rst_n = 0;
+    for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }
+    top-&gt;rst_n = 1;
+
+    // Our own copy of the beam position. src/vga.v resets x,y to 0 and steps them on
+    // every rising edge, so counting the same way keeps us in sync without extra pins.
+    int vx = 0, vy = 0;
+    bool quit = false;
+
+    while (!quit) {
+        // ---- rising edge
+        top-&gt;clk = 1; top-&gt;eval();
+        if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines
+
+        // uo_out = {HS, B0, G0, R0, VS, B1, G1, R1}: 2 bits per color, high bit in the low nibble
+        uint8_t u = top-&gt;uo_out;
+        if (vx &lt; W &amp;&amp; vy &lt; H) {
+            int r = ((u &gt;&gt; 0) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 4) &amp; 1);
+            int g = ((u &gt;&gt; 1) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 5) &amp; 1);
+            int b = ((u &gt;&gt; 2) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 6) &amp; 1);
+            fb[vy * W + vx] = (r * 85) &lt;&lt; 16 | (g * 85) &lt;&lt; 8 | (b * 85);   // 0..3 -&gt; 0..255
+        }
+
+        // ---- falling edge
+        top-&gt;clk = 0; top-&gt;eval();
+
+        // ---- once per frame, when the beam has just left the image: show it
+        if (vx == 0 &amp;&amp; vy == H) {
+            SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            SDL_RenderPresent(ren);
+            SDL_Event e;
+            while (SDL_PollEvent(&amp;e)) if (e.type == SDL_QUIT) quit = true;
+            const Uint8 *k = SDL_GetKeyboardState(nullptr);
+            if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;
+        }
+    }
+
+    top-&gt;final();
+    delete top;
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}</code></pre></details>
+<div class="check"><b>检查点</b>弹出一个全黑的窗口，按 Q 退出。黑是对的：GPU 要从内存读像素，可我们还没有内存，它读到的全是 0，而颜色 0 是黑色。</div>
+
+<h2 id="s3">5. 第 3 步：QSPI 闪存</h2>
+<h3>QSPI 是什么</h3>
+<p>SPI 是一种只用几根线的串行协议：一根片选线 CS#（低电平 = 选中这颗芯片）、一根时钟线 SCK，再加数据线。QSPI 是“四线”版本：数据线有 IO0–IO3 四根，每个时钟周期传 4 bit（半个字节，叫一个 nibble）。</p>
+<p>TinyGPU 的 8 根 <code>uio</code> 引脚全接在一块 QSPI 转接板上，板上有一颗闪存和两颗内存，它们共用 SCK 和 IO0–IO3，各自有一根片选线：</p>
+<table>
+<tr><th>引脚</th><th>uio[0]</th><th>uio[1]</th><th>uio[2]</th><th>uio[3]</th><th>uio[4]</th><th>uio[5]</th><th>uio[6]</th><th>uio[7]</th></tr>
+<tr><td>功能</td><td>闪存 CS#</td><td>IO0</td><td>IO1</td><td>SCK</td><td>IO2</td><td>IO3</td><td>内存 A CS#</td><td>内存 B CS#（没用）</td></tr>
+</table>
+<svg viewBox="0 0 760 236" role="img" aria-label="QSPI 事务的阶段，按时钟数画到比例" class="dia">
+<text x="24" y="30" class="t-title">每个 QSPI 事务 = 片选拉低 → 命令 → 地址 → (空拍) → 数据 → 片选拉高</text>
+<text x="24" y="76" class="t-name">闪存读 EBh</text>
+<rect x="150" y="56" width="144" height="28" rx="4" class="seg c1"/>
+<text x="222.0" y="75" text-anchor="middle" class="t-seg">命令 1 位×8</text>
+<rect x="294" y="56" width="108" height="28" rx="4" class="seg c2"/>
+<text x="348.0" y="75" text-anchor="middle" class="t-seg">地址 4 位×6</text>
+<rect x="402" y="56" width="108" height="28" rx="4" class="seg c3"/>
+<text x="456.0" y="75" text-anchor="middle" class="t-seg">空拍 6</text>
+<rect x="510" y="56" width="180" height="28" rx="4" class="seg c4"/>
+<text x="600.0" y="75" text-anchor="middle" class="t-seg">数据 每拍 4 位 →</text>
+<text x="24" y="120" class="t-name">内存读 0Bh</text>
+<rect x="150" y="100" width="36" height="28" rx="4" class="seg c1"/>
+<text x="168.0" y="119" text-anchor="middle" class="t-seg">命令 2</text>
+<rect x="186" y="100" width="108" height="28" rx="4" class="seg c2"/>
+<text x="240.0" y="119" text-anchor="middle" class="t-seg">地址 6</text>
+<rect x="294" y="100" width="72" height="28" rx="4" class="seg c3"/>
+<text x="330.0" y="119" text-anchor="middle" class="t-seg">空拍 4</text>
+<rect x="366" y="100" width="180" height="28" rx="4" class="seg c4"/>
+<text x="456.0" y="119" text-anchor="middle" class="t-seg">数据 每拍 4 位 →</text>
+<text x="24" y="164" class="t-name">内存写 02h</text>
+<rect x="150" y="144" width="36" height="28" rx="4" class="seg c1"/>
+<text x="168.0" y="163" text-anchor="middle" class="t-seg">命令 2</text>
+<rect x="186" y="144" width="108" height="28" rx="4" class="seg c2"/>
+<text x="240.0" y="163" text-anchor="middle" class="t-seg">地址 6</text>
+<rect x="294" y="144" width="180" height="28" rx="4" class="seg c5"/>
+<text x="384.0" y="163" text-anchor="middle" class="t-seg">数据 每拍 4 位 →</text>
+<text x="24" y="208" class="t-name">进入四线 35h</text>
+<rect x="150" y="188" width="144" height="28" rx="4" class="seg c1"/>
+<text x="222.0" y="207" text-anchor="middle" class="t-seg">命令 1 位×8</text>
+<text x="304" y="208" class="t-sub">片选拉高后生效</text>
+<text x="24" y="226" class="t-sub">一格 = 一个 SCK 时钟。片选（CS#）低电平期间就是一个事务；拉高就结束，下一次重新从命令开始。</text>
+</svg>
+<h3>时序：谁在哪个边沿做什么</h3>
+<p>看 <code>spi_flash_controller.v</code>：<code>assign spi_clk_out = !clk &amp;&amp; (fsm_state &gt; 0);</code>。也就是说，SCK 是系统时钟取反，<b>SCK 的上升沿发生在 clk 的下降沿</b>。按 SPI 惯例：</p>
+<ul>
+<li><b>SCK 上升沿</b>：芯片采样 IO 线上的命令、地址、写数据 → 我们的 <code>rise()</code></li>
+<li><b>SCK 下降沿</b>：芯片把要读出的数据放到 IO 线上 → 我们的 <code>fall()</code></li>
+</ul>
+<p>所以每次 <code>eval()</code> 之后调用 <code>handle_pins()</code>：比较 SCK 和片选的新旧值，找出边沿，让芯片模型响应，再把它要输出的 4 bit 放回 <code>uio_in</code>。</p>
+<h3>闪存模型 = 一个状态机</h3>
+<p>一次读事务的阶段是：<b>命令 → 地址 → 空拍 → 数据</b>。用一个 <code>phase</code> 变量记录当前阶段，用 <code>count</code> 数这个阶段已经过了几拍：</p>
+<ol>
+<li><b>CMD</b>：每拍从 IO0 收 1 bit，收满 8 bit。如果是 <code>0xEB</code>（快速四线读），进入 ADDR。</li>
+<li><b>ADDR</b>：每拍收 4 bit，6 拍凑够 24 位地址。</li>
+<li><b>DUMMY</b>：6 个空拍（2 拍模式位 + 4 拍等待），芯片在这段时间准备数据。</li>
+<li><b>DATA_OUT</b>：每个下降沿输出一个 nibble，先高 4 位后低 4 位，地址一直往后走，直到片选拉高。</li>
+</ol>
+<p>这里也顺带加了调试日志：设置环境变量 <code>QSPI_DEBUG=N</code>，会打印前 N 个事务结束时的状态。</p>
+<details class="diff" open><summary>相对上一步的改动：+98 行 / −2 行（绿色 = 新增，红色 = 删除，灰色 = 上下文）</summary><pre class="code diffcode"><code><span class="hunk">@@ -1,3 +1,9 @@</span>
+<span class="del">-// step2.cpp: step 1 + read the VGA pins every cycle and draw them in an SDL window.</span>
+<span class="add">+// step3.cpp: step 2 + a QSPI flash chip that holds the 3D model file.</span>
+<span class="add">+//</span>
+<span class="add">+// QSPI pins (from src/project.v):</span>
+<span class="add">+//   uio[0] flash CS#   uio[1] IO0   uio[2] IO1   uio[3] SCK</span>
+<span class="add">+//   uio[4] IO2         uio[5] IO3   uio[6] RAM A CS#   uio[7] RAM B CS#</span>
+<span class="add">+// The design makes SCK = !clk, so SCK rises on the clk falling edge.</span>
+<span class="add">+// A memory chip samples IO on SCK rising and puts read data on IO on SCK falling.</span>
+<span class="ctx"> #include &lt;SDL.h&gt;</span>
+<span class="ctx"> #include &lt;verilated.h&gt;</span>
+<span class="hunk">@@ -6,5 +12,67 @@</span>
+<span class="ctx"> #include &lt;cstdint&gt;</span>
+<span class="ctx"> #include &lt;cstdio&gt;</span>
+<span class="add">+#include &lt;cstdlib&gt;</span>
+<span class="ctx"> #include &lt;vector&gt;</span>
+<span class="add">+</span>
+<span class="add">+// ---------------------------------------------------------------- QSPI device</span>
+<span class="add">+struct QspiDevice {</span>
+<span class="add">+    enum Phase { CMD, ADDR, DUMMY, DATA_OUT, DATA_IN, IGNORE };</span>
+<span class="add">+    std::vector&lt;uint8_t&gt; mem;</span>
+<span class="add">+    bool is_ram;</span>
+<span class="add">+    Phase phase = CMD;</span>
+<span class="add">+    int count = 0;          // clocks seen in the current phase</span>
+<span class="add">+    uint32_t cmd = 0, addr = 0;</span>
+<span class="add">+    int dummy = 0;          // dummy clocks between address and data</span>
+<span class="add">+    uint64_t nib = 0;       // nibble index inside the data phase</span>
+<span class="add">+    uint8_t out = 0;        // nibble we drive onto IO[3:0]</span>
+<span class="add">+    bool driving = false;   // are we driving IO right now?</span>
+<span class="add">+</span>
+<span class="add">+    QspiDevice(size_t size, bool ram) : mem(size, 0), is_ram(ram) {}</span>
+<span class="add">+</span>
+<span class="add">+    // QSPI_DEBUG=N prints the first N transactions when they end</span>
+<span class="add">+    static inline int dbg = getenv(&quot;QSPI_DEBUG&quot;) ? atoi(getenv(&quot;QSPI_DEBUG&quot;)) : 0;</span>
+<span class="add">+</span>
+<span class="add">+    void select() {          // CS# went low: a new transaction starts with a command</span>
+<span class="add">+        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; driving = false;</span>
+<span class="add">+    }</span>
+<span class="add">+    void deselect() {        // CS# went high: the transaction is over</span>
+<span class="add">+        if (dbg &gt; 0) {</span>
+<span class="add">+            dbg--;</span>
+<span class="add">+            fprintf(stderr, &quot;%s cmd=%02x addr=%06x phase=%d nibbles=%llu\n&quot;, is_ram ? &quot;RAM  &quot; : &quot;FLASH&quot;,</span>
+<span class="add">+                    cmd, addr, phase, (unsigned long long)nib);</span>
+<span class="add">+        }</span>
+<span class="add">+        driving = false;</span>
+<span class="add">+        phase = IGNORE;</span>
+<span class="add">+    }</span>
+<span class="add">+    // SCK rising edge: sample IO</span>
+<span class="add">+    void rise(uint8_t io /*4 bits*/) {</span>
+<span class="add">+        switch (phase) {</span>
+<span class="add">+        case CMD:</span>
+<span class="add">+            // the flash command is sent 1 bit per clock on IO0, MSB first</span>
+<span class="add">+            cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;</span>
+<span class="add">+            if (count == 8) {</span>
+<span class="add">+                if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // quad read</span>
+<span class="add">+                else { phase = IGNORE; fprintf(stderr, &quot;unknown cmd %02x\n&quot;, cmd); }</span>
+<span class="add">+            }</span>
+<span class="add">+            break;</span>
+<span class="add">+        case ADDR:           // 24-bit address, 4 bits per clock = 6 clocks</span>
+<span class="add">+            addr = (addr &lt;&lt; 4) | io; count++;</span>
+<span class="add">+            if (count == 6) { count = 0; nib = 0; phase = DUMMY; }</span>
+<span class="add">+            break;</span>
+<span class="add">+        case DUMMY:          // EBh: 2 mode clocks + 4 wait clocks = 6</span>
+<span class="add">+            if (++count == dummy) { phase = DATA_OUT; count = 0; }</span>
+<span class="add">+            break;</span>
+<span class="add">+        default: break;</span>
+<span class="add">+        }</span>
+<span class="add">+    }</span>
+<span class="add">+    // SCK falling edge: drive the next nibble, high nibble of each byte first</span>
+<span class="add">+    void fall() {</span>
+<span class="add">+        if (phase != DATA_OUT) return;</span>
+<span class="add">+        uint8_t b = mem[(addr + nib / 2) % mem.size()];</span>
+<span class="add">+        out = (nib &amp; 1) ? (b &amp; 0x0F) : (b &gt;&gt; 4);</span>
+<span class="add">+        driving = true;</span>
+<span class="add">+        nib++;</span>
+<span class="add">+    }</span>
+<span class="add">+};</span>
+<span class="ctx"> </span>
+<span class="ctx"> // The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.</span>
+<span class="hunk">@@ -12,7 +80,16 @@</span>
+<span class="ctx"> </span>
+<span class="ctx"> int main(int argc, char **argv) {</span>
+<span class="add">+    // ---- the model file goes into the flash at address 0</span>
+<span class="add">+    const char *model = argc &gt; 1 ? argv[1] : &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;</span>
+<span class="add">+    QspiDevice flash(16 &lt;&lt; 20, false);</span>
+<span class="add">+    FILE *f = fopen(model, &quot;rb&quot;);</span>
+<span class="add">+    if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }</span>
+<span class="add">+    size_t n = fread(flash.mem.data(), 1, flash.mem.size(), f);</span>
+<span class="add">+    fclose(f);</span>
+<span class="add">+    printf(&quot;Loaded %s (%zu bytes, %d triangles)\n&quot;, model, n, flash.mem[1] &lt;&lt; 8 | flash.mem[0]);</span>
+<span class="add">+</span>
+<span class="ctx">     // ---- window: 3x bigger than the image, SDL scales it up for us</span>
+<span class="ctx">     if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }</span>
+<span class="del">-    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 2)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="add">+    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 3)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="ctx">                                        SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);</span>
+<span class="ctx">     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);</span>
+<span class="hunk">@@ -35,8 +112,26 @@</span>
+<span class="ctx">     int vx = 0, vy = 0;</span>
+<span class="ctx">     bool quit = false;</span>
+<span class="add">+    bool prev_sck = false, prev_fcs = true;</span>
+<span class="add">+</span>
+<span class="add">+    // Called after every eval(): look at the QSPI pins the GPU drives, find the edges,</span>
+<span class="add">+    // let the memory react, and put its answer back on the GPU&#x27;s input pins.</span>
+<span class="add">+    auto handle_pins = [&amp;]() {</span>
+<span class="add">+        uint8_t o = top-&gt;uio_out;</span>
+<span class="add">+        bool fcs = o &amp; 0x01, sck = o &amp; 0x08;</span>
+<span class="add">+        if (prev_fcs &amp;&amp; !fcs) flash.select();</span>
+<span class="add">+        if (!prev_fcs &amp;&amp; fcs) flash.deselect();</span>
+<span class="add">+        uint8_t io = ((o &gt;&gt; 1) &amp; 3) | (((o &gt;&gt; 4) &amp; 3) &lt;&lt; 2);   // IO3..IO0 from uio[5,4,2,1]</span>
+<span class="add">+        if (!prev_sck &amp;&amp; sck) { if (!fcs) flash.rise(io); }</span>
+<span class="add">+        else if (prev_sck &amp;&amp; !sck) { if (!fcs) flash.fall(); }</span>
+<span class="add">+        prev_sck = sck; prev_fcs = fcs;</span>
+<span class="add">+        uint8_t din = (!fcs &amp;&amp; flash.driving) ? flash.out : 0;</span>
+<span class="add">+        // keep the output pins as they are, put our nibble on uio[1,2,4,5]</span>
+<span class="add">+        top-&gt;uio_in = (o &amp; ~0x36) | ((din &amp; 3) &lt;&lt; 1) | (((din &gt;&gt; 2) &amp; 3) &lt;&lt; 4);</span>
+<span class="add">+    };</span>
+<span class="ctx"> </span>
+<span class="ctx">     while (!quit) {</span>
+<span class="ctx">         // ---- rising edge</span>
+<span class="ctx">         top-&gt;clk = 1; top-&gt;eval();</span>
+<span class="add">+        handle_pins();</span>
+<span class="ctx">         if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines</span>
+<span class="ctx"> </span>
+<span class="hunk">@@ -52,4 +147,5 @@</span>
+<span class="ctx">         // ---- falling edge</span>
+<span class="ctx">         top-&gt;clk = 0; top-&gt;eval();</span>
+<span class="add">+        handle_pins();</span>
+<span class="ctx"> </span>
+<span class="ctx">         // ---- once per frame, when the beam has just left the image: show it</span></code></pre></details>
+<details class="full"><summary>第 3 步完整参考代码：<code>steps/step3.cpp</code>（171 行）</summary><pre class="code" data-lang="cpp"><button class="copy">复制</button><code>// step3.cpp: step 2 + a QSPI flash chip that holds the 3D model file.
+//
+// QSPI pins (from src/project.v):
+//   uio[0] flash CS#   uio[1] IO0   uio[2] IO1   uio[3] SCK
+//   uio[4] IO2         uio[5] IO3   uio[6] RAM A CS#   uio[7] RAM B CS#
+// The design makes SCK = !clk, so SCK rises on the clk falling edge.
+// A memory chip samples IO on SCK rising and puts read data on IO on SCK falling.
+#include &lt;SDL.h&gt;
+#include &lt;verilated.h&gt;
+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;
+
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;vector&gt;
+
+// ---------------------------------------------------------------- QSPI device
+struct QspiDevice {
+    enum Phase { CMD, ADDR, DUMMY, DATA_OUT, DATA_IN, IGNORE };
+    std::vector&lt;uint8_t&gt; mem;
+    bool is_ram;
+    Phase phase = CMD;
+    int count = 0;          // clocks seen in the current phase
+    uint32_t cmd = 0, addr = 0;
+    int dummy = 0;          // dummy clocks between address and data
+    uint64_t nib = 0;       // nibble index inside the data phase
+    uint8_t out = 0;        // nibble we drive onto IO[3:0]
+    bool driving = false;   // are we driving IO right now?
+
+    QspiDevice(size_t size, bool ram) : mem(size, 0), is_ram(ram) {}
+
+    // QSPI_DEBUG=N prints the first N transactions when they end
+    static inline int dbg = getenv(&quot;QSPI_DEBUG&quot;) ? atoi(getenv(&quot;QSPI_DEBUG&quot;)) : 0;
+
+    void select() {          // CS# went low: a new transaction starts with a command
+        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; driving = false;
+    }
+    void deselect() {        // CS# went high: the transaction is over
+        if (dbg &gt; 0) {
+            dbg--;
+            fprintf(stderr, &quot;%s cmd=%02x addr=%06x phase=%d nibbles=%llu\n&quot;, is_ram ? &quot;RAM  &quot; : &quot;FLASH&quot;,
+                    cmd, addr, phase, (unsigned long long)nib);
+        }
+        driving = false;
+        phase = IGNORE;
+    }
+    // SCK rising edge: sample IO
+    void rise(uint8_t io /*4 bits*/) {
+        switch (phase) {
+        case CMD:
+            // the flash command is sent 1 bit per clock on IO0, MSB first
+            cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;
+            if (count == 8) {
+                if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // quad read
+                else { phase = IGNORE; fprintf(stderr, &quot;unknown cmd %02x\n&quot;, cmd); }
+            }
+            break;
+        case ADDR:           // 24-bit address, 4 bits per clock = 6 clocks
+            addr = (addr &lt;&lt; 4) | io; count++;
+            if (count == 6) { count = 0; nib = 0; phase = DUMMY; }
+            break;
+        case DUMMY:          // EBh: 2 mode clocks + 4 wait clocks = 6
+            if (++count == dummy) { phase = DATA_OUT; count = 0; }
+            break;
+        default: break;
+        }
+    }
+    // SCK falling edge: drive the next nibble, high nibble of each byte first
+    void fall() {
+        if (phase != DATA_OUT) return;
+        uint8_t b = mem[(addr + nib / 2) % mem.size()];
+        out = (nib &amp; 1) ? (b &amp; 0x0F) : (b &gt;&gt; 4);
+        driving = true;
+        nib++;
+    }
+};
+
+// The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.
+static const int W = 320, H = 240;
+
+int main(int argc, char **argv) {
+    // ---- the model file goes into the flash at address 0
+    const char *model = argc &gt; 1 ? argv[1] : &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;
+    QspiDevice flash(16 &lt;&lt; 20, false);
+    FILE *f = fopen(model, &quot;rb&quot;);
+    if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }
+    size_t n = fread(flash.mem.data(), 1, flash.mem.size(), f);
+    fclose(f);
+    printf(&quot;Loaded %s (%zu bytes, %d triangles)\n&quot;, model, n, flash.mem[1] &lt;&lt; 8 | flash.mem[0]);
+
+    // ---- window: 3x bigger than the image, SDL scales it up for us
+    if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }
+    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 3)&quot;, SDL_WINDOWPOS_CENTERED,
+                                       SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);
+    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+    SDL_RenderSetLogicalSize(ren, W, H);
+    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel
+
+    // ---- the chip, same as step 1
+    Verilated::commandArgs(argc, argv);
+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;
+    top-&gt;ena = 1;
+    top-&gt;ui_in = 0;
+    top-&gt;uio_in = 0;
+    top-&gt;rst_n = 0;
+    for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }
+    top-&gt;rst_n = 1;
+
+    // Our own copy of the beam position. src/vga.v resets x,y to 0 and steps them on
+    // every rising edge, so counting the same way keeps us in sync without extra pins.
+    int vx = 0, vy = 0;
+    bool quit = false;
+    bool prev_sck = false, prev_fcs = true;
+
+    // Called after every eval(): look at the QSPI pins the GPU drives, find the edges,
+    // let the memory react, and put its answer back on the GPU&#x27;s input pins.
+    auto handle_pins = [&amp;]() {
+        uint8_t o = top-&gt;uio_out;
+        bool fcs = o &amp; 0x01, sck = o &amp; 0x08;
+        if (prev_fcs &amp;&amp; !fcs) flash.select();
+        if (!prev_fcs &amp;&amp; fcs) flash.deselect();
+        uint8_t io = ((o &gt;&gt; 1) &amp; 3) | (((o &gt;&gt; 4) &amp; 3) &lt;&lt; 2);   // IO3..IO0 from uio[5,4,2,1]
+        if (!prev_sck &amp;&amp; sck) { if (!fcs) flash.rise(io); }
+        else if (prev_sck &amp;&amp; !sck) { if (!fcs) flash.fall(); }
+        prev_sck = sck; prev_fcs = fcs;
+        uint8_t din = (!fcs &amp;&amp; flash.driving) ? flash.out : 0;
+        // keep the output pins as they are, put our nibble on uio[1,2,4,5]
+        top-&gt;uio_in = (o &amp; ~0x36) | ((din &amp; 3) &lt;&lt; 1) | (((din &gt;&gt; 2) &amp; 3) &lt;&lt; 4);
+    };
+
+    while (!quit) {
+        // ---- rising edge
+        top-&gt;clk = 1; top-&gt;eval();
+        handle_pins();
+        if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines
+
+        // uo_out = {HS, B0, G0, R0, VS, B1, G1, R1}: 2 bits per color, high bit in the low nibble
+        uint8_t u = top-&gt;uo_out;
+        if (vx &lt; W &amp;&amp; vy &lt; H) {
+            int r = ((u &gt;&gt; 0) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 4) &amp; 1);
+            int g = ((u &gt;&gt; 1) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 5) &amp; 1);
+            int b = ((u &gt;&gt; 2) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 6) &amp; 1);
+            fb[vy * W + vx] = (r * 85) &lt;&lt; 16 | (g * 85) &lt;&lt; 8 | (b * 85);   // 0..3 -&gt; 0..255
+        }
+
+        // ---- falling edge
+        top-&gt;clk = 0; top-&gt;eval();
+        handle_pins();
+
+        // ---- once per frame, when the beam has just left the image: show it
+        if (vx == 0 &amp;&amp; vy == H) {
+            SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            SDL_RenderPresent(ren);
+            SDL_Event e;
+            while (SDL_PollEvent(&amp;e)) if (e.type == SDL_QUIT) quit = true;
+            const Uint8 *k = SDL_GetKeyboardState(nullptr);
+            if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;
+        }
+    }
+
+    top-&gt;final();
+    delete top;
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}</code></pre></details>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>./build.sh step3.cpp &amp;&amp; QSPI_DEBUG=5 ./obj_step3/sim</code></pre>
+<div class="check"><b>检查点</b>终端出现 <code>FLASH cmd=eb addr=000000 phase=3 nibbles=10</code>：GPU 从地址 0 读了 10 个 nibble（5 字节），这是在读模型文件头。窗口还是黑的，因为还没有内存。</div>
+
+<h2 id="s4">6. 第 4 步：QSPI 内存</h2>
+<p>内存芯片（PSRAM）比闪存多两个功能：能写，还能切换到“四线命令模式”。看 <code>spi_flash_controller.v</code> 开头作者的注释，GPU 用到 3 个命令：</p>
+<table>
+<tr><th>命令</th><th>作用</th><th>格式</th></tr>
+<tr><td><code>35h</code></td><td>进入四线模式（QPI）</td><td>1 bit × 8 拍发送；片选拉高后生效。之后连命令也是每拍 4 bit</td></tr>
+<tr><td><code>0Bh</code></td><td>四线读</td><td>命令 2 拍 + 地址 6 拍 + 等待 4 拍 + 数据</td></tr>
+<tr><td><code>02h</code></td><td>四线写</td><td>命令 2 拍 + 地址 6 拍 + 数据（每拍写 4 bit）</td></tr>
+</table>
+<p>GPU 在内存里的布局（<code>project.v</code> 顶部注释）：</p>
+<table>
+<tr><th>地址</th><th>内容</th><th>大小</th></tr>
+<tr><td>0</td><td>前缓冲（正在显示的那帧）</td><td>320×240×4 bit = 38400 字节</td></tr>
+<tr><td>38400</td><td>后缓冲（正在画的那帧）</td><td>38400 字节</td></tr>
+<tr><td>76800</td><td>深度缓冲 Z</td><td>320×240×8 bit = 76800 字节</td></tr>
+<tr><td>153600</td><td>纹理（如果有）+ 三角形</td><td>32768 + 每个三角形 22 或 28 字节</td></tr>
+</table>
+<p>两块缓冲每帧轮换（双缓冲），所以 GPU 可以一边显示前一帧，一边画下一帧。</p>
+<details class="diff" open><summary>相对上一步的改动：+50 行 / −15 行（绿色 = 新增，红色 = 删除，灰色 = 上下文）</summary><pre class="code diffcode"><code><span class="hunk">@@ -1,3 +1,3 @@</span>
+<span class="del">-// step3.cpp: step 2 + a QSPI flash chip that holds the 3D model file.</span>
+<span class="add">+// step4.cpp: step 3 + a QSPI PSRAM chip: the GPU keeps its frame buffers and depth buffer there.</span>
+<span class="ctx"> //</span>
+<span class="ctx"> // QSPI pins (from src/project.v):</span>
+<span class="hunk">@@ -20,4 +20,5 @@</span>
+<span class="ctx">     std::vector&lt;uint8_t&gt; mem;</span>
+<span class="ctx">     bool is_ram;</span>
+<span class="add">+    bool qpi = false;       // RAM only: after command 35h, commands also use 4 bits per clock</span>
+<span class="ctx">     Phase phase = CMD;</span>
+<span class="ctx">     int count = 0;          // clocks seen in the current phase</span>
+<span class="hunk">@@ -42,4 +43,6 @@</span>
+<span class="ctx">                     cmd, addr, phase, (unsigned long long)nib);</span>
+<span class="ctx">         }</span>
+<span class="add">+        // 35h &quot;enter quad mode&quot; takes effect when CS# goes high</span>
+<span class="add">+        if (is_ram &amp;&amp; phase == CMD &amp;&amp; !qpi &amp;&amp; count == 8 &amp;&amp; cmd == 0x35) qpi = true;</span>
+<span class="ctx">         driving = false;</span>
+<span class="ctx">         phase = IGNORE;</span>
+<span class="hunk">@@ -49,18 +52,41 @@</span>
+<span class="ctx">         switch (phase) {</span>
+<span class="ctx">         case CMD:</span>
+<span class="del">-            // the flash command is sent 1 bit per clock on IO0, MSB first</span>
+<span class="del">-            cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;</span>
+<span class="del">-            if (count == 8) {</span>
+<span class="del">-                if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // quad read</span>
+<span class="del">-                else { phase = IGNORE; fprintf(stderr, &quot;unknown cmd %02x\n&quot;, cmd); }</span>
+<span class="add">+            if (is_ram &amp;&amp; qpi) {</span>
+<span class="add">+                // RAM in quad mode: the command takes 2 clocks of 4 bits</span>
+<span class="add">+                cmd = (cmd &lt;&lt; 4) | io; count++;</span>
+<span class="add">+                if (count == 2) {</span>
+<span class="add">+                    if (cmd == 0x0B) { phase = ADDR; dummy = 4; }        // quad read, 4 wait clocks</span>
+<span class="add">+                    else if (cmd == 0x02) { phase = ADDR; dummy = 0; }   // quad write</span>
+<span class="add">+                    else { phase = IGNORE; fprintf(stderr, &quot;RAM: unknown QPI cmd %02x\n&quot;, cmd); }</span>
+<span class="add">+                    count = 0;</span>
+<span class="add">+                }</span>
+<span class="add">+            } else {</span>
+<span class="add">+                // 1 bit per clock on IO0, MSB first</span>
+<span class="add">+                cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;</span>
+<span class="add">+                if (count == 8) {</span>
+<span class="add">+                    if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // flash quad read</span>
+<span class="add">+                    else if (is_ram &amp;&amp; cmd == 0x35) { /* wait for CS# high */ }</span>
+<span class="add">+                    else { phase = IGNORE; fprintf(stderr, &quot;%s: unknown cmd %02x\n&quot;, is_ram ? &quot;RAM&quot; : &quot;FLASH&quot;, cmd); }</span>
+<span class="add">+                }</span>
+<span class="ctx">             }</span>
+<span class="ctx">             break;</span>
+<span class="ctx">         case ADDR:           // 24-bit address, 4 bits per clock = 6 clocks</span>
+<span class="ctx">             addr = (addr &lt;&lt; 4) | io; count++;</span>
+<span class="del">-            if (count == 6) { count = 0; nib = 0; phase = DUMMY; }</span>
+<span class="add">+            if (count == 6) {</span>
+<span class="add">+                count = 0; nib = 0;</span>
+<span class="add">+                if (dummy &gt; 0) phase = DUMMY;</span>
+<span class="add">+                else phase = (is_ram &amp;&amp; cmd == 0x02) ? DATA_IN : DATA_OUT;</span>
+<span class="add">+            }</span>
+<span class="ctx">             break;</span>
+<span class="ctx">         case DUMMY:          // EBh: 2 mode clocks + 4 wait clocks = 6</span>
+<span class="ctx">             if (++count == dummy) { phase = DATA_OUT; count = 0; }</span>
+<span class="ctx">             break;</span>
+<span class="add">+        case DATA_IN: {      // write: store one nibble per clock, high nibble first</span>
+<span class="add">+            uint8_t &amp;b = mem[(addr + nib / 2) % mem.size()];</span>
+<span class="add">+            if ((nib &amp; 1) == 0) b = (b &amp; 0x0F) | (io &lt;&lt; 4);</span>
+<span class="add">+            else b = (b &amp; 0xF0) | io;</span>
+<span class="add">+            nib++;</span>
+<span class="add">+            break;</span>
+<span class="add">+        }</span>
+<span class="ctx">         default: break;</span>
+<span class="ctx">         }</span>
+<span class="hunk">@@ -82,5 +108,5 @@</span>
+<span class="ctx">     // ---- the model file goes into the flash at address 0</span>
+<span class="ctx">     const char *model = argc &gt; 1 ? argv[1] : &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;</span>
+<span class="del">-    QspiDevice flash(16 &lt;&lt; 20, false);</span>
+<span class="add">+    QspiDevice flash(16 &lt;&lt; 20, false), ram(8 &lt;&lt; 20, true);</span>
+<span class="ctx">     FILE *f = fopen(model, &quot;rb&quot;);</span>
+<span class="ctx">     if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }</span>
+<span class="hunk">@@ -91,5 +117,5 @@</span>
+<span class="ctx">     // ---- window: 3x bigger than the image, SDL scales it up for us</span>
+<span class="ctx">     if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }</span>
+<span class="del">-    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 3)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="add">+    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 4)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="ctx">                                        SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);</span>
+<span class="ctx">     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);</span>
+<span class="hunk">@@ -112,5 +138,5 @@</span>
+<span class="ctx">     int vx = 0, vy = 0;</span>
+<span class="ctx">     bool quit = false;</span>
+<span class="del">-    bool prev_sck = false, prev_fcs = true;</span>
+<span class="add">+    bool prev_sck = false, prev_fcs = true, prev_rcs = true;</span>
+<span class="ctx"> </span>
+<span class="ctx">     // Called after every eval(): look at the QSPI pins the GPU drives, find the edges,</span>
+<span class="hunk">@@ -118,12 +144,21 @@</span>
+<span class="ctx">     auto handle_pins = [&amp;]() {</span>
+<span class="ctx">         uint8_t o = top-&gt;uio_out;</span>
+<span class="del">-        bool fcs = o &amp; 0x01, sck = o &amp; 0x08;</span>
+<span class="add">+        bool fcs = o &amp; 0x01, rcs = o &amp; 0x40, sck = o &amp; 0x08;</span>
+<span class="ctx">         if (prev_fcs &amp;&amp; !fcs) flash.select();</span>
+<span class="ctx">         if (!prev_fcs &amp;&amp; fcs) flash.deselect();</span>
+<span class="add">+        if (prev_rcs &amp;&amp; !rcs) ram.select();</span>
+<span class="add">+        if (!prev_rcs &amp;&amp; rcs) ram.deselect();</span>
+<span class="ctx">         uint8_t io = ((o &gt;&gt; 1) &amp; 3) | (((o &gt;&gt; 4) &amp; 3) &lt;&lt; 2);   // IO3..IO0 from uio[5,4,2,1]</span>
+<span class="del">-        if (!prev_sck &amp;&amp; sck) { if (!fcs) flash.rise(io); }</span>
+<span class="del">-        else if (prev_sck &amp;&amp; !sck) { if (!fcs) flash.fall(); }</span>
+<span class="del">-        prev_sck = sck; prev_fcs = fcs;</span>
+<span class="del">-        uint8_t din = (!fcs &amp;&amp; flash.driving) ? flash.out : 0;</span>
+<span class="add">+        if (!prev_sck &amp;&amp; sck) {</span>
+<span class="add">+            if (!fcs) flash.rise(io);</span>
+<span class="add">+            if (!rcs) ram.rise(io);</span>
+<span class="add">+        } else if (prev_sck &amp;&amp; !sck) {</span>
+<span class="add">+            if (!fcs) flash.fall();</span>
+<span class="add">+            if (!rcs) ram.fall();</span>
+<span class="add">+        }</span>
+<span class="add">+        prev_sck = sck; prev_fcs = fcs; prev_rcs = rcs;</span>
+<span class="add">+        uint8_t din = 0;</span>
+<span class="add">+        if (!fcs &amp;&amp; flash.driving) din = flash.out;</span>
+<span class="add">+        else if (!rcs &amp;&amp; ram.driving) din = ram.out;</span>
+<span class="ctx">         // keep the output pins as they are, put our nibble on uio[1,2,4,5]</span>
+<span class="ctx">         top-&gt;uio_in = (o &amp; ~0x36) | ((din &amp; 3) &lt;&lt; 1) | (((din &gt;&gt; 2) &amp; 3) &lt;&lt; 4);</span></code></pre></details>
+<details class="full"><summary>第 4 步完整参考代码：<code>steps/step4.cpp</code>（206 行）</summary><pre class="code" data-lang="cpp"><button class="copy">复制</button><code>// step4.cpp: step 3 + a QSPI PSRAM chip: the GPU keeps its frame buffers and depth buffer there.
+//
+// QSPI pins (from src/project.v):
+//   uio[0] flash CS#   uio[1] IO0   uio[2] IO1   uio[3] SCK
+//   uio[4] IO2         uio[5] IO3   uio[6] RAM A CS#   uio[7] RAM B CS#
+// The design makes SCK = !clk, so SCK rises on the clk falling edge.
+// A memory chip samples IO on SCK rising and puts read data on IO on SCK falling.
+#include &lt;SDL.h&gt;
+#include &lt;verilated.h&gt;
+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;
+
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;vector&gt;
+
+// ---------------------------------------------------------------- QSPI device
+struct QspiDevice {
+    enum Phase { CMD, ADDR, DUMMY, DATA_OUT, DATA_IN, IGNORE };
+    std::vector&lt;uint8_t&gt; mem;
+    bool is_ram;
+    bool qpi = false;       // RAM only: after command 35h, commands also use 4 bits per clock
+    Phase phase = CMD;
+    int count = 0;          // clocks seen in the current phase
+    uint32_t cmd = 0, addr = 0;
+    int dummy = 0;          // dummy clocks between address and data
+    uint64_t nib = 0;       // nibble index inside the data phase
+    uint8_t out = 0;        // nibble we drive onto IO[3:0]
+    bool driving = false;   // are we driving IO right now?
+
+    QspiDevice(size_t size, bool ram) : mem(size, 0), is_ram(ram) {}
+
+    // QSPI_DEBUG=N prints the first N transactions when they end
+    static inline int dbg = getenv(&quot;QSPI_DEBUG&quot;) ? atoi(getenv(&quot;QSPI_DEBUG&quot;)) : 0;
+
+    void select() {          // CS# went low: a new transaction starts with a command
+        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; driving = false;
+    }
+    void deselect() {        // CS# went high: the transaction is over
+        if (dbg &gt; 0) {
+            dbg--;
+            fprintf(stderr, &quot;%s cmd=%02x addr=%06x phase=%d nibbles=%llu\n&quot;, is_ram ? &quot;RAM  &quot; : &quot;FLASH&quot;,
+                    cmd, addr, phase, (unsigned long long)nib);
+        }
+        // 35h &quot;enter quad mode&quot; takes effect when CS# goes high
+        if (is_ram &amp;&amp; phase == CMD &amp;&amp; !qpi &amp;&amp; count == 8 &amp;&amp; cmd == 0x35) qpi = true;
+        driving = false;
+        phase = IGNORE;
+    }
+    // SCK rising edge: sample IO
+    void rise(uint8_t io /*4 bits*/) {
+        switch (phase) {
+        case CMD:
+            if (is_ram &amp;&amp; qpi) {
+                // RAM in quad mode: the command takes 2 clocks of 4 bits
+                cmd = (cmd &lt;&lt; 4) | io; count++;
+                if (count == 2) {
+                    if (cmd == 0x0B) { phase = ADDR; dummy = 4; }        // quad read, 4 wait clocks
+                    else if (cmd == 0x02) { phase = ADDR; dummy = 0; }   // quad write
+                    else { phase = IGNORE; fprintf(stderr, &quot;RAM: unknown QPI cmd %02x\n&quot;, cmd); }
+                    count = 0;
+                }
+            } else {
+                // 1 bit per clock on IO0, MSB first
+                cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;
+                if (count == 8) {
+                    if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // flash quad read
+                    else if (is_ram &amp;&amp; cmd == 0x35) { /* wait for CS# high */ }
+                    else { phase = IGNORE; fprintf(stderr, &quot;%s: unknown cmd %02x\n&quot;, is_ram ? &quot;RAM&quot; : &quot;FLASH&quot;, cmd); }
+                }
+            }
+            break;
+        case ADDR:           // 24-bit address, 4 bits per clock = 6 clocks
+            addr = (addr &lt;&lt; 4) | io; count++;
+            if (count == 6) {
+                count = 0; nib = 0;
+                if (dummy &gt; 0) phase = DUMMY;
+                else phase = (is_ram &amp;&amp; cmd == 0x02) ? DATA_IN : DATA_OUT;
+            }
+            break;
+        case DUMMY:          // EBh: 2 mode clocks + 4 wait clocks = 6
+            if (++count == dummy) { phase = DATA_OUT; count = 0; }
+            break;
+        case DATA_IN: {      // write: store one nibble per clock, high nibble first
+            uint8_t &amp;b = mem[(addr + nib / 2) % mem.size()];
+            if ((nib &amp; 1) == 0) b = (b &amp; 0x0F) | (io &lt;&lt; 4);
+            else b = (b &amp; 0xF0) | io;
+            nib++;
+            break;
+        }
+        default: break;
+        }
+    }
+    // SCK falling edge: drive the next nibble, high nibble of each byte first
+    void fall() {
+        if (phase != DATA_OUT) return;
+        uint8_t b = mem[(addr + nib / 2) % mem.size()];
+        out = (nib &amp; 1) ? (b &amp; 0x0F) : (b &gt;&gt; 4);
+        driving = true;
+        nib++;
+    }
+};
+
+// The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.
+static const int W = 320, H = 240;
+
+int main(int argc, char **argv) {
+    // ---- the model file goes into the flash at address 0
+    const char *model = argc &gt; 1 ? argv[1] : &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;
+    QspiDevice flash(16 &lt;&lt; 20, false), ram(8 &lt;&lt; 20, true);
+    FILE *f = fopen(model, &quot;rb&quot;);
+    if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }
+    size_t n = fread(flash.mem.data(), 1, flash.mem.size(), f);
+    fclose(f);
+    printf(&quot;Loaded %s (%zu bytes, %d triangles)\n&quot;, model, n, flash.mem[1] &lt;&lt; 8 | flash.mem[0]);
+
+    // ---- window: 3x bigger than the image, SDL scales it up for us
+    if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }
+    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 4)&quot;, SDL_WINDOWPOS_CENTERED,
+                                       SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);
+    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+    SDL_RenderSetLogicalSize(ren, W, H);
+    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel
+
+    // ---- the chip, same as step 1
+    Verilated::commandArgs(argc, argv);
+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;
+    top-&gt;ena = 1;
+    top-&gt;ui_in = 0;
+    top-&gt;uio_in = 0;
+    top-&gt;rst_n = 0;
+    for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }
+    top-&gt;rst_n = 1;
+
+    // Our own copy of the beam position. src/vga.v resets x,y to 0 and steps them on
+    // every rising edge, so counting the same way keeps us in sync without extra pins.
+    int vx = 0, vy = 0;
+    bool quit = false;
+    bool prev_sck = false, prev_fcs = true, prev_rcs = true;
+
+    // Called after every eval(): look at the QSPI pins the GPU drives, find the edges,
+    // let the memory react, and put its answer back on the GPU&#x27;s input pins.
+    auto handle_pins = [&amp;]() {
+        uint8_t o = top-&gt;uio_out;
+        bool fcs = o &amp; 0x01, rcs = o &amp; 0x40, sck = o &amp; 0x08;
+        if (prev_fcs &amp;&amp; !fcs) flash.select();
+        if (!prev_fcs &amp;&amp; fcs) flash.deselect();
+        if (prev_rcs &amp;&amp; !rcs) ram.select();
+        if (!prev_rcs &amp;&amp; rcs) ram.deselect();
+        uint8_t io = ((o &gt;&gt; 1) &amp; 3) | (((o &gt;&gt; 4) &amp; 3) &lt;&lt; 2);   // IO3..IO0 from uio[5,4,2,1]
+        if (!prev_sck &amp;&amp; sck) {
+            if (!fcs) flash.rise(io);
+            if (!rcs) ram.rise(io);
+        } else if (prev_sck &amp;&amp; !sck) {
+            if (!fcs) flash.fall();
+            if (!rcs) ram.fall();
+        }
+        prev_sck = sck; prev_fcs = fcs; prev_rcs = rcs;
+        uint8_t din = 0;
+        if (!fcs &amp;&amp; flash.driving) din = flash.out;
+        else if (!rcs &amp;&amp; ram.driving) din = ram.out;
+        // keep the output pins as they are, put our nibble on uio[1,2,4,5]
+        top-&gt;uio_in = (o &amp; ~0x36) | ((din &amp; 3) &lt;&lt; 1) | (((din &gt;&gt; 2) &amp; 3) &lt;&lt; 4);
+    };
+
+    while (!quit) {
+        // ---- rising edge
+        top-&gt;clk = 1; top-&gt;eval();
+        handle_pins();
+        if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines
+
+        // uo_out = {HS, B0, G0, R0, VS, B1, G1, R1}: 2 bits per color, high bit in the low nibble
+        uint8_t u = top-&gt;uo_out;
+        if (vx &lt; W &amp;&amp; vy &lt; H) {
+            int r = ((u &gt;&gt; 0) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 4) &amp; 1);
+            int g = ((u &gt;&gt; 1) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 5) &amp; 1);
+            int b = ((u &gt;&gt; 2) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 6) &amp; 1);
+            fb[vy * W + vx] = (r * 85) &lt;&lt; 16 | (g * 85) &lt;&lt; 8 | (b * 85);   // 0..3 -&gt; 0..255
+        }
+
+        // ---- falling edge
+        top-&gt;clk = 0; top-&gt;eval();
+        handle_pins();
+
+        // ---- once per frame, when the beam has just left the image: show it
+        if (vx == 0 &amp;&amp; vy == H) {
+            SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            SDL_RenderPresent(ren);
+            SDL_Event e;
+            while (SDL_PollEvent(&amp;e)) if (e.type == SDL_QUIT) quit = true;
+            const Uint8 *k = SDL_GetKeyboardState(nullptr);
+            if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;
+        }
+    }
+
+    top-&gt;final();
+    delete top;
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}</code></pre></details>
+<div class="check"><b>检查点</b><code>QSPI_DEBUG=6</code> 会打印：<code>RAM cmd=35</code>（进入四线模式）→ <code>FLASH cmd=eb</code>（读文件头）→ <code>RAM cmd=0b addr=000000</code>（读一行前缓冲来显示）→ <code>RAM cmd=02 addr=009600</code>（清空后缓冲的一行，0x9600 = 38400）……<br><b>但屏幕还是黑的。</b>先别往下看，试着自己找原因：日志里闪存一共被读了几次？正常应该是几次？</div>
+
+<h2 id="s5">7. 第 5 步：黑屏之谜</h2>
+<h3>症状</h3>
+<p>闪存只被读了一次（文件头的 5 个字节），GPU 就直接进入了显示循环，从没把模型搬进内存。如果三角形数量读成了 0，就会是这个样子。</p>
+<h3>原因：GPU 不等“数据就绪”</h3>
+<p>看 <code>project.v</code> 的状态 3：</p>
+<pre class="code" data-lang="verilog"><button class="copy">复制</button><code>3: begin
+  display_start_read &lt;= 0;
+  if(read_delay == 24) begin          // 发出读命令后，固定等 24 个时钟周期
+    pixels[numread[2:0]] &lt;= spi_data; // 然后直接取数据，一个周期一个 nibble
+    ...</code></pre>
+<p>控制器其实有一个 <code>data_ready</code> 信号，但这里没用它，而是按固定的周期数取数据。所以芯片吐数据的时刻必须正好对上。按我对代码的推算：</p>
+<table>
+<tr><th>时刻（P = clk 上升沿，N = 下降沿）</th><th>发生了什么</th></tr>
+<tr><td>P1</td><td>控制器进入 CMD，<code>read_delay</code> 开始数</td></tr>
+<tr><td>N1–N8</td><td>8 个 SCK 上升沿：命令 <code>EBh</code></td></tr>
+<tr><td>N9–N14</td><td>地址</td></tr>
+<tr><td>N15–N20</td><td>6 个空拍</td></tr>
+<tr><td>P21</td><td>SCK 下降沿：我们的模型立刻放出 nibble 0</td></tr>
+<tr><td>N21</td><td>控制器采样到 nibble 0</td></tr>
+<tr><td>P25</td><td><code>read_delay == 24</code>，取 <code>spi_data</code>。它是 P24 锁存的值，来自“两个下降沿之前”的采样，也就是 N22</td></tr>
+</table>
+<p>GPU 期望在 N22 采到 nibble 0，我们却在 N21 就给了。早了一拍，每个 nibble 都错位，三角形数量就读错了。</p>
+<p>在真实电路上，信号从芯片出发，经过 PCB 走线、Tiny Tapeout 的 IO 复用器，再进到 GPU，有十几纳秒的延迟。这个设计就是按“数据晚到一拍”调好的。我们的 C++ 模型零延迟，反而太快了。</p>
+<h3>修复：给模型加 1 拍延迟</h3>
+<p>在 <code>fall()</code> 里先空出 <code>delay</code> 个下降沿，再开始输出数据。我们把它做成命令行参数 <code>-d</code>，方便做实验。</p>
+<h3>怎么验证修对了：数读取次数</h3>
+<p>光看画面不够严谨，要能算出“正确答案”。闪存的搬运循环每次读 2 字节（状态 7、8），所以：</p>
+<p style="text-align:center"><b>闪存读取次数 = 1（文件头）+ 三角形数 × 每个三角形字节数 ÷ 2</b></p>
+<p>茶壶 992 个三角形、每个 22 字节：1 + 992 × 11 = <b>10913</b>。这一步还加了“无窗口模式”：跑 N 帧，每 10 帧存一张 PPM 图片，并打印读写统计。</p>
+<details class="diff" open><summary>相对上一步的改动：+53 行 / −12 行（绿色 = 新增，红色 = 删除，灰色 = 上下文）</summary><pre class="code diffcode"><code><span class="hunk">@@ -1,3 +1,4 @@</span>
+<span class="del">-// step4.cpp: step 3 + a QSPI PSRAM chip: the GPU keeps its frame buffers and depth buffer there.</span>
+<span class="add">+// step5.cpp: step 4 + the timing fix (read data 1 SCK later), statistics, and a headless mode</span>
+<span class="add">+//            that saves frames as images, so you can check the output without a window.</span>
+<span class="ctx"> //</span>
+<span class="ctx"> // QSPI pins (from src/project.v):</span>
+<span class="hunk">@@ -13,4 +14,5 @@</span>
+<span class="ctx"> #include &lt;cstdio&gt;</span>
+<span class="ctx"> #include &lt;cstdlib&gt;</span>
+<span class="add">+#include &lt;cstring&gt;</span>
+<span class="ctx"> #include &lt;vector&gt;</span>
+<span class="ctx"> </span>
+<span class="hunk">@@ -26,4 +28,6 @@</span>
+<span class="ctx">     int dummy = 0;          // dummy clocks between address and data</span>
+<span class="ctx">     uint64_t nib = 0;       // nibble index inside the data phase</span>
+<span class="add">+    uint64_t falls = 0;     // SCK falling edges seen in DATA_OUT</span>
+<span class="add">+    int delay = 1;          // extra SCK cycles before read data appears (chip + pad delay)</span>
+<span class="ctx">     uint8_t out = 0;        // nibble we drive onto IO[3:0]</span>
+<span class="ctx">     bool driving = false;   // are we driving IO right now?</span>
+<span class="hunk">@@ -35,7 +39,11 @@</span>
+<span class="ctx"> </span>
+<span class="ctx">     void select() {          // CS# went low: a new transaction starts with a command</span>
+<span class="del">-        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; driving = false;</span>
+<span class="del">-    }</span>
+<span class="add">+        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; falls = 0; driving = false;</span>
+<span class="add">+    }</span>
+<span class="add">+    uint64_t n_txn = 0, n_rd = 0, n_wr = 0;   // statistics: transactions, bytes read, bytes written</span>
+<span class="ctx">     void deselect() {        // CS# went high: the transaction is over</span>
+<span class="add">+        n_txn++;</span>
+<span class="add">+        if (phase == DATA_OUT) n_rd += nib / 2;</span>
+<span class="add">+        if (phase == DATA_IN) n_wr += nib / 2;</span>
+<span class="ctx">         if (dbg &gt; 0) {</span>
+<span class="ctx">             dbg--;</span>
+<span class="hunk">@@ -95,4 +103,5 @@</span>
+<span class="ctx">     void fall() {</span>
+<span class="ctx">         if (phase != DATA_OUT) return;</span>
+<span class="add">+        if (falls++ &lt; (uint64_t)delay) { out = 0; driving = true; return; }   // not ready yet</span>
+<span class="ctx">         uint8_t b = mem[(addr + nib / 2) % mem.size()];</span>
+<span class="ctx">         out = (nib &amp; 1) ? (b &amp; 0x0F) : (b &gt;&gt; 4);</span>
+<span class="hunk">@@ -106,7 +115,19 @@</span>
+<span class="ctx"> </span>
+<span class="ctx"> int main(int argc, char **argv) {</span>
+<span class="add">+    // ---- command line</span>
+<span class="add">+    const char *model = &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;</span>
+<span class="add">+    int latency = 0;    // -l N: the design&#x27;s own QSPI latency setting, ui_in[2:0]</span>
+<span class="add">+    int headless = 0;   // -headless N: no window, run N VGA frames, save frames as PPM</span>
+<span class="add">+    int mem_delay = 1;  // -d N: memory read delay in SCK cycles</span>
+<span class="add">+    for (int i = 1; i &lt; argc; i++) {</span>
+<span class="add">+        if (!strcmp(argv[i], &quot;-l&quot;) &amp;&amp; i + 1 &lt; argc) latency = atoi(argv[++i]);</span>
+<span class="add">+        else if (!strcmp(argv[i], &quot;-d&quot;) &amp;&amp; i + 1 &lt; argc) mem_delay = atoi(argv[++i]);</span>
+<span class="add">+        else if (!strcmp(argv[i], &quot;-headless&quot;) &amp;&amp; i + 1 &lt; argc) headless = atoi(argv[++i]);</span>
+<span class="add">+        else if (argv[i][0] != &#x27;+&#x27;) model = argv[i];</span>
+<span class="add">+    }</span>
+<span class="add">+</span>
+<span class="ctx">     // ---- the model file goes into the flash at address 0</span>
+<span class="del">-    const char *model = argc &gt; 1 ? argv[1] : &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;</span>
+<span class="ctx">     QspiDevice flash(16 &lt;&lt; 20, false), ram(8 &lt;&lt; 20, true);</span>
+<span class="add">+    flash.delay = ram.delay = mem_delay;</span>
+<span class="ctx">     FILE *f = fopen(model, &quot;rb&quot;);</span>
+<span class="ctx">     if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }</span>
+<span class="hunk">@@ -115,11 +136,14 @@</span>
+<span class="ctx">     printf(&quot;Loaded %s (%zu bytes, %d triangles)\n&quot;, model, n, flash.mem[1] &lt;&lt; 8 | flash.mem[0]);</span>
+<span class="ctx"> </span>
+<span class="del">-    // ---- window: 3x bigger than the image, SDL scales it up for us</span>
+<span class="del">-    if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }</span>
+<span class="del">-    SDL_Window *win = SDL_CreateWindow(&quot;TinyGPU v2 (step 4)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="del">-                                       SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);</span>
+<span class="del">-    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);</span>
+<span class="del">-    SDL_RenderSetLogicalSize(ren, W, H);</span>
+<span class="del">-    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);</span>
+<span class="add">+    // ---- window (skipped in headless mode)</span>
+<span class="add">+    SDL_Window *win = nullptr; SDL_Renderer *ren = nullptr; SDL_Texture *tex = nullptr;</span>
+<span class="add">+    if (!headless) {</span>
+<span class="add">+        if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }</span>
+<span class="add">+        win = SDL_CreateWindow(&quot;TinyGPU v2 (step 5)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="add">+                               SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);</span>
+<span class="add">+        ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);</span>
+<span class="add">+        SDL_RenderSetLogicalSize(ren, W, H);</span>
+<span class="add">+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);</span>
+<span class="add">+    }</span>
+<span class="ctx">     std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel</span>
+<span class="ctx"> </span>
+<span class="hunk">@@ -128,5 +152,5 @@</span>
+<span class="ctx">     auto *top = new Vtt_um_pongsagon_tinygpu_v2;</span>
+<span class="ctx">     top-&gt;ena = 1;</span>
+<span class="del">-    top-&gt;ui_in = 0;</span>
+<span class="add">+    top-&gt;ui_in = latency &amp; 7;</span>
+<span class="ctx">     top-&gt;uio_in = 0;</span>
+<span class="ctx">     top-&gt;rst_n = 0;</span>
+<span class="hunk">@@ -137,4 +161,5 @@</span>
+<span class="ctx">     // every rising edge, so counting the same way keeps us in sync without extra pins.</span>
+<span class="ctx">     int vx = 0, vy = 0;</span>
+<span class="add">+    uint64_t frames = 0;</span>
+<span class="ctx">     bool quit = false;</span>
+<span class="ctx">     bool prev_sck = false, prev_fcs = true, prev_rcs = true;</span>
+<span class="hunk">@@ -186,4 +211,19 @@</span>
+<span class="ctx">         // ---- once per frame, when the beam has just left the image: show it</span>
+<span class="ctx">         if (vx == 0 &amp;&amp; vy == H) {</span>
+<span class="add">+            frames++;</span>
+<span class="add">+            if (headless) {</span>
+<span class="add">+                if (frames % 10 == 0 || frames == (uint64_t)headless) {</span>
+<span class="add">+                    char name[64]; snprintf(name, sizeof name, &quot;frame_%03llu.ppm&quot;, (unsigned long long)frames);</span>
+<span class="add">+                    FILE *pf = fopen(name, &quot;wb&quot;);          // PPM: tiny header + raw RGB bytes</span>
+<span class="add">+                    fprintf(pf, &quot;P6 %d %d 255\n&quot;, W, H);</span>
+<span class="add">+                    for (uint32_t px : fb) { uint8_t c[3] = {uint8_t(px &gt;&gt; 16), uint8_t(px &gt;&gt; 8), uint8_t(px)}; fwrite(c, 1, 3, pf); }</span>
+<span class="add">+                    fclose(pf);</span>
+<span class="add">+                    printf(&quot;frame %llu saved | flash txn %llu rd %llu | ram txn %llu rd %llu wr %llu\n&quot;, (unsigned long long)frames,</span>
+<span class="add">+                           (unsigned long long)flash.n_txn, (unsigned long long)flash.n_rd,</span>
+<span class="add">+                           (unsigned long long)ram.n_txn, (unsigned long long)ram.n_rd, (unsigned long long)ram.n_wr); fflush(stdout);</span>
+<span class="add">+                }</span>
+<span class="add">+                if (frames &gt;= (uint64_t)headless) quit = true;</span>
+<span class="add">+                continue;</span>
+<span class="add">+            }</span>
+<span class="ctx">             SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);</span>
+<span class="ctx">             SDL_RenderClear(ren);</span>
+<span class="hunk">@@ -199,4 +239,5 @@</span>
+<span class="ctx">     top-&gt;final();</span>
+<span class="ctx">     delete top;</span>
+<span class="add">+    if (headless) return 0;</span>
+<span class="ctx">     SDL_DestroyTexture(tex);</span>
+<span class="ctx">     SDL_DestroyRenderer(ren);</span></code></pre></details>
+<details class="full"><summary>第 5 步完整参考代码：<code>steps/step5.cpp</code>（247 行）</summary><pre class="code" data-lang="cpp"><button class="copy">复制</button><code>// step5.cpp: step 4 + the timing fix (read data 1 SCK later), statistics, and a headless mode
+//            that saves frames as images, so you can check the output without a window.
+//
+// QSPI pins (from src/project.v):
+//   uio[0] flash CS#   uio[1] IO0   uio[2] IO1   uio[3] SCK
+//   uio[4] IO2         uio[5] IO3   uio[6] RAM A CS#   uio[7] RAM B CS#
+// The design makes SCK = !clk, so SCK rises on the clk falling edge.
+// A memory chip samples IO on SCK rising and puts read data on IO on SCK falling.
+#include &lt;SDL.h&gt;
+#include &lt;verilated.h&gt;
+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;
+
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;vector&gt;
+
+// ---------------------------------------------------------------- QSPI device
+struct QspiDevice {
+    enum Phase { CMD, ADDR, DUMMY, DATA_OUT, DATA_IN, IGNORE };
+    std::vector&lt;uint8_t&gt; mem;
+    bool is_ram;
+    bool qpi = false;       // RAM only: after command 35h, commands also use 4 bits per clock
+    Phase phase = CMD;
+    int count = 0;          // clocks seen in the current phase
+    uint32_t cmd = 0, addr = 0;
+    int dummy = 0;          // dummy clocks between address and data
+    uint64_t nib = 0;       // nibble index inside the data phase
+    uint64_t falls = 0;     // SCK falling edges seen in DATA_OUT
+    int delay = 1;          // extra SCK cycles before read data appears (chip + pad delay)
+    uint8_t out = 0;        // nibble we drive onto IO[3:0]
+    bool driving = false;   // are we driving IO right now?
+
+    QspiDevice(size_t size, bool ram) : mem(size, 0), is_ram(ram) {}
+
+    // QSPI_DEBUG=N prints the first N transactions when they end
+    static inline int dbg = getenv(&quot;QSPI_DEBUG&quot;) ? atoi(getenv(&quot;QSPI_DEBUG&quot;)) : 0;
+
+    void select() {          // CS# went low: a new transaction starts with a command
+        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; falls = 0; driving = false;
+    }
+    uint64_t n_txn = 0, n_rd = 0, n_wr = 0;   // statistics: transactions, bytes read, bytes written
+    void deselect() {        // CS# went high: the transaction is over
+        n_txn++;
+        if (phase == DATA_OUT) n_rd += nib / 2;
+        if (phase == DATA_IN) n_wr += nib / 2;
+        if (dbg &gt; 0) {
+            dbg--;
+            fprintf(stderr, &quot;%s cmd=%02x addr=%06x phase=%d nibbles=%llu\n&quot;, is_ram ? &quot;RAM  &quot; : &quot;FLASH&quot;,
+                    cmd, addr, phase, (unsigned long long)nib);
+        }
+        // 35h &quot;enter quad mode&quot; takes effect when CS# goes high
+        if (is_ram &amp;&amp; phase == CMD &amp;&amp; !qpi &amp;&amp; count == 8 &amp;&amp; cmd == 0x35) qpi = true;
+        driving = false;
+        phase = IGNORE;
+    }
+    // SCK rising edge: sample IO
+    void rise(uint8_t io /*4 bits*/) {
+        switch (phase) {
+        case CMD:
+            if (is_ram &amp;&amp; qpi) {
+                // RAM in quad mode: the command takes 2 clocks of 4 bits
+                cmd = (cmd &lt;&lt; 4) | io; count++;
+                if (count == 2) {
+                    if (cmd == 0x0B) { phase = ADDR; dummy = 4; }        // quad read, 4 wait clocks
+                    else if (cmd == 0x02) { phase = ADDR; dummy = 0; }   // quad write
+                    else { phase = IGNORE; fprintf(stderr, &quot;RAM: unknown QPI cmd %02x\n&quot;, cmd); }
+                    count = 0;
+                }
+            } else {
+                // 1 bit per clock on IO0, MSB first
+                cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;
+                if (count == 8) {
+                    if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // flash quad read
+                    else if (is_ram &amp;&amp; cmd == 0x35) { /* wait for CS# high */ }
+                    else { phase = IGNORE; fprintf(stderr, &quot;%s: unknown cmd %02x\n&quot;, is_ram ? &quot;RAM&quot; : &quot;FLASH&quot;, cmd); }
+                }
+            }
+            break;
+        case ADDR:           // 24-bit address, 4 bits per clock = 6 clocks
+            addr = (addr &lt;&lt; 4) | io; count++;
+            if (count == 6) {
+                count = 0; nib = 0;
+                if (dummy &gt; 0) phase = DUMMY;
+                else phase = (is_ram &amp;&amp; cmd == 0x02) ? DATA_IN : DATA_OUT;
+            }
+            break;
+        case DUMMY:          // EBh: 2 mode clocks + 4 wait clocks = 6
+            if (++count == dummy) { phase = DATA_OUT; count = 0; }
+            break;
+        case DATA_IN: {      // write: store one nibble per clock, high nibble first
+            uint8_t &amp;b = mem[(addr + nib / 2) % mem.size()];
+            if ((nib &amp; 1) == 0) b = (b &amp; 0x0F) | (io &lt;&lt; 4);
+            else b = (b &amp; 0xF0) | io;
+            nib++;
+            break;
+        }
+        default: break;
+        }
+    }
+    // SCK falling edge: drive the next nibble, high nibble of each byte first
+    void fall() {
+        if (phase != DATA_OUT) return;
+        if (falls++ &lt; (uint64_t)delay) { out = 0; driving = true; return; }   // not ready yet
+        uint8_t b = mem[(addr + nib / 2) % mem.size()];
+        out = (nib &amp; 1) ? (b &amp; 0x0F) : (b &gt;&gt; 4);
+        driving = true;
+        nib++;
+    }
+};
+
+// The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.
+static const int W = 320, H = 240;
+
+int main(int argc, char **argv) {
+    // ---- command line
+    const char *model = &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;
+    int latency = 0;    // -l N: the design&#x27;s own QSPI latency setting, ui_in[2:0]
+    int headless = 0;   // -headless N: no window, run N VGA frames, save frames as PPM
+    int mem_delay = 1;  // -d N: memory read delay in SCK cycles
+    for (int i = 1; i &lt; argc; i++) {
+        if (!strcmp(argv[i], &quot;-l&quot;) &amp;&amp; i + 1 &lt; argc) latency = atoi(argv[++i]);
+        else if (!strcmp(argv[i], &quot;-d&quot;) &amp;&amp; i + 1 &lt; argc) mem_delay = atoi(argv[++i]);
+        else if (!strcmp(argv[i], &quot;-headless&quot;) &amp;&amp; i + 1 &lt; argc) headless = atoi(argv[++i]);
+        else if (argv[i][0] != &#x27;+&#x27;) model = argv[i];
+    }
+
+    // ---- the model file goes into the flash at address 0
+    QspiDevice flash(16 &lt;&lt; 20, false), ram(8 &lt;&lt; 20, true);
+    flash.delay = ram.delay = mem_delay;
+    FILE *f = fopen(model, &quot;rb&quot;);
+    if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }
+    size_t n = fread(flash.mem.data(), 1, flash.mem.size(), f);
+    fclose(f);
+    printf(&quot;Loaded %s (%zu bytes, %d triangles)\n&quot;, model, n, flash.mem[1] &lt;&lt; 8 | flash.mem[0]);
+
+    // ---- window (skipped in headless mode)
+    SDL_Window *win = nullptr; SDL_Renderer *ren = nullptr; SDL_Texture *tex = nullptr;
+    if (!headless) {
+        if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }
+        win = SDL_CreateWindow(&quot;TinyGPU v2 (step 5)&quot;, SDL_WINDOWPOS_CENTERED,
+                               SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);
+        ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+        SDL_RenderSetLogicalSize(ren, W, H);
+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    }
+    std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel
+
+    // ---- the chip, same as step 1
+    Verilated::commandArgs(argc, argv);
+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;
+    top-&gt;ena = 1;
+    top-&gt;ui_in = latency &amp; 7;
+    top-&gt;uio_in = 0;
+    top-&gt;rst_n = 0;
+    for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }
+    top-&gt;rst_n = 1;
+
+    // Our own copy of the beam position. src/vga.v resets x,y to 0 and steps them on
+    // every rising edge, so counting the same way keeps us in sync without extra pins.
+    int vx = 0, vy = 0;
+    uint64_t frames = 0;
+    bool quit = false;
+    bool prev_sck = false, prev_fcs = true, prev_rcs = true;
+
+    // Called after every eval(): look at the QSPI pins the GPU drives, find the edges,
+    // let the memory react, and put its answer back on the GPU&#x27;s input pins.
+    auto handle_pins = [&amp;]() {
+        uint8_t o = top-&gt;uio_out;
+        bool fcs = o &amp; 0x01, rcs = o &amp; 0x40, sck = o &amp; 0x08;
+        if (prev_fcs &amp;&amp; !fcs) flash.select();
+        if (!prev_fcs &amp;&amp; fcs) flash.deselect();
+        if (prev_rcs &amp;&amp; !rcs) ram.select();
+        if (!prev_rcs &amp;&amp; rcs) ram.deselect();
+        uint8_t io = ((o &gt;&gt; 1) &amp; 3) | (((o &gt;&gt; 4) &amp; 3) &lt;&lt; 2);   // IO3..IO0 from uio[5,4,2,1]
+        if (!prev_sck &amp;&amp; sck) {
+            if (!fcs) flash.rise(io);
+            if (!rcs) ram.rise(io);
+        } else if (prev_sck &amp;&amp; !sck) {
+            if (!fcs) flash.fall();
+            if (!rcs) ram.fall();
+        }
+        prev_sck = sck; prev_fcs = fcs; prev_rcs = rcs;
+        uint8_t din = 0;
+        if (!fcs &amp;&amp; flash.driving) din = flash.out;
+        else if (!rcs &amp;&amp; ram.driving) din = ram.out;
+        // keep the output pins as they are, put our nibble on uio[1,2,4,5]
+        top-&gt;uio_in = (o &amp; ~0x36) | ((din &amp; 3) &lt;&lt; 1) | (((din &gt;&gt; 2) &amp; 3) &lt;&lt; 4);
+    };
+
+    while (!quit) {
+        // ---- rising edge
+        top-&gt;clk = 1; top-&gt;eval();
+        handle_pins();
+        if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines
+
+        // uo_out = {HS, B0, G0, R0, VS, B1, G1, R1}: 2 bits per color, high bit in the low nibble
+        uint8_t u = top-&gt;uo_out;
+        if (vx &lt; W &amp;&amp; vy &lt; H) {
+            int r = ((u &gt;&gt; 0) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 4) &amp; 1);
+            int g = ((u &gt;&gt; 1) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 5) &amp; 1);
+            int b = ((u &gt;&gt; 2) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 6) &amp; 1);
+            fb[vy * W + vx] = (r * 85) &lt;&lt; 16 | (g * 85) &lt;&lt; 8 | (b * 85);   // 0..3 -&gt; 0..255
+        }
+
+        // ---- falling edge
+        top-&gt;clk = 0; top-&gt;eval();
+        handle_pins();
+
+        // ---- once per frame, when the beam has just left the image: show it
+        if (vx == 0 &amp;&amp; vy == H) {
+            frames++;
+            if (headless) {
+                if (frames % 10 == 0 || frames == (uint64_t)headless) {
+                    char name[64]; snprintf(name, sizeof name, &quot;frame_%03llu.ppm&quot;, (unsigned long long)frames);
+                    FILE *pf = fopen(name, &quot;wb&quot;);          // PPM: tiny header + raw RGB bytes
+                    fprintf(pf, &quot;P6 %d %d 255\n&quot;, W, H);
+                    for (uint32_t px : fb) { uint8_t c[3] = {uint8_t(px &gt;&gt; 16), uint8_t(px &gt;&gt; 8), uint8_t(px)}; fwrite(c, 1, 3, pf); }
+                    fclose(pf);
+                    printf(&quot;frame %llu saved | flash txn %llu rd %llu | ram txn %llu rd %llu wr %llu\n&quot;, (unsigned long long)frames,
+                           (unsigned long long)flash.n_txn, (unsigned long long)flash.n_rd,
+                           (unsigned long long)ram.n_txn, (unsigned long long)ram.n_rd, (unsigned long long)ram.n_wr); fflush(stdout);
+                }
+                if (frames &gt;= (uint64_t)headless) quit = true;
+                continue;
+            }
+            SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            SDL_RenderPresent(ren);
+            SDL_Event e;
+            while (SDL_PollEvent(&amp;e)) if (e.type == SDL_QUIT) quit = true;
+            const Uint8 *k = SDL_GetKeyboardState(nullptr);
+            if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;
+        }
+    }
+
+    top-&gt;final();
+    delete top;
+    if (headless) return 0;
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}</code></pre></details>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>./build.sh step5.cpp
+for d in 0 1 2 3; do ./obj_step5/sim -headless 30 -d $d | tail -1; done
+sips -s format png frame_030.ppm --out frame.png &amp;&amp; open frame.png   # macOS 自带的图片转换</code></pre>
+<table>
+<tr><th><code>-d</code></th><th>闪存读取次数</th><th>结果</th></tr>
+<tr><td>0</td><td>1</td><td>黑屏：三角形数量读错</td></tr>
+<tr><td>1</td><td><b>10913</b></td><td>正确，等于 1 + 992 × 11</td></tr>
+<tr><td>2</td><td>155</td><td>错</td></tr>
+<tr><td>3</td><td>16385</td><td>错</td></tr>
+</table>
+<div class="pair">
+<figure><img src="img/black.png" alt="黑屏"><figcaption><code>-d 0</code>：黑屏</figcaption></figure>
+<figure><img src="img/teapot.png" alt="茶壶"><figcaption><code>-d 1</code>：992 个三角形的茶壶</figcaption></figure>
+</div>
+<div class="check"><b>检查点</b><code>-d 1</code> 时打印 <code>flash txn 10913</code>，转换出的图片是一个青色茶壶。不带参数运行会开窗口，茶壶在里面转。</div>
+
+<h2 id="s6">8. 第 6 步：手柄与收尾</h2>
+<h3>SNES 手柄协议</h3>
+<p>GPU 通过 3 根线读手柄（<code>gamepad_pmod.v</code>）：数据 <code>ui_in[6]</code>、时钟 <code>ui_in[5]</code>、锁存 <code>ui_in[4]</code>。手柄每次在时钟上升沿送出 1 bit，12 bit 送完后拉一下锁存，GPU 就把这 12 bit 当作按键状态。</p>
+<ul>
+<li>顺序（先发的在最高位）：<code>B, Y, Select, Start, 上, 下, 左, 右, A, X, L, R</code>，1 = 按下。</li>
+<li>GPU 用两级触发器同步这几根线（防亚稳态），所以每个电平至少要保持 3 个周期。我们保持 4 个（<code>PAD_HOLD</code>）。</li>
+<li>没有手柄时，寄存器全是 1，GPU 认为“没插手柄”，模型自动旋转。一旦有按键，它就切到手动模式。</li>
+</ul>
+<h3>其他</h3>
+<ul>
+<li><b>F</b>：在像素风（最近邻缩放）和平滑（线性插值）之间切换。只改 SDL 怎么把 320×240 放大，GPU 输出不变。</li>
+<li><b>P</b>：把当前帧按 GPU 的原始分辨率存成 <code>shot_NN.bmp</code>。</li>
+<li>每 2 秒打印一次速度：大约每秒 17–20 个 VGA 帧（相当于模拟 7–8 MHz），真芯片是 25 MHz、每秒 60 帧。</li>
+</ul>
+<details class="diff" open><summary>相对上一步的改动：+67 行 / −3 行（绿色 = 新增，红色 = 删除，灰色 = 上下文）</summary><pre class="code diffcode"><code><span class="hunk">@@ -1,4 +1,4 @@</span>
+<span class="del">-// step5.cpp: step 4 + the timing fix (read data 1 SCK later), statistics, and a headless mode</span>
+<span class="del">-//            that saves frames as images, so you can check the output without a window.</span>
+<span class="add">+// step6.cpp: step 5 + gamepad from the keyboard, F (smooth) / P (screenshot) keys, speed meter.</span>
+<span class="add">+//            This is the finished simulator.</span>
+<span class="ctx"> //</span>
+<span class="ctx"> // QSPI pins (from src/project.v):</span>
+<span class="hunk">@@ -11,4 +11,5 @@</span>
+<span class="ctx"> #include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;</span>
+<span class="ctx"> </span>
+<span class="add">+#include &lt;chrono&gt;</span>
+<span class="ctx"> #include &lt;cstdint&gt;</span>
+<span class="ctx"> #include &lt;cstdio&gt;</span>
+<span class="hunk">@@ -140,5 +141,5 @@</span>
+<span class="ctx">     if (!headless) {</span>
+<span class="ctx">         if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }</span>
+<span class="del">-        win = SDL_CreateWindow(&quot;TinyGPU v2 (step 5)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="add">+        win = SDL_CreateWindow(&quot;TinyGPU v2 (Verilator)&quot;, SDL_WINDOWPOS_CENTERED,</span>
+<span class="ctx">                                SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);</span>
+<span class="ctx">         ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);</span>
+<span class="hunk">@@ -147,4 +148,7 @@</span>
+<span class="ctx">     }</span>
+<span class="ctx">     std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel</span>
+<span class="add">+    bool smooth = false;                  // F: pixel art (nearest) &lt;-&gt; linear filtering</span>
+<span class="add">+    bool prev_f = false, prev_p = false;  // key state last frame, to react once per press</span>
+<span class="add">+    int shots = 0;</span>
+<span class="ctx"> </span>
+<span class="ctx">     // ---- the chip, same as step 1</span>
+<span class="hunk">@@ -163,4 +167,14 @@</span>
+<span class="ctx">     uint64_t frames = 0;</span>
+<span class="ctx">     bool quit = false;</span>
+<span class="add">+</span>
+<span class="add">+    // Gamepad PMOD: the GPU reads a SNES pad as 12 bits shifted in on ui_in[6] (data),</span>
+<span class="add">+    // clocked by ui_in[5] and latched by ui_in[4]. We play the pad&#x27;s side of that protocol.</span>
+<span class="add">+    uint16_t pad_bits = 0;   // {b,y,select,start,up,down,left,right,a,x,l,r}, 1 = pressed</span>
+<span class="add">+    int pad_step = -1;       // -1 = idle, else position in the shift sequence</span>
+<span class="add">+    const int PAD_HOLD = 4;  // hold each level 4 clocks: the GPU syncs these pins through 2 flip-flops</span>
+<span class="add">+</span>
+<span class="add">+    // speed meter</span>
+<span class="add">+    uint64_t cycles = 0, last_frames = 0;</span>
+<span class="add">+    auto t0 = std::chrono::steady_clock::now();</span>
+<span class="ctx">     bool prev_sck = false, prev_fcs = true, prev_rcs = true;</span>
+<span class="ctx"> </span>
+<span class="hunk">@@ -205,7 +219,22 @@</span>
+<span class="ctx">         }</span>
+<span class="ctx"> </span>
+<span class="add">+        // ---- gamepad: shift out 12 bits, MSB first, then pulse latch</span>
+<span class="add">+        if (pad_step &gt;= 0) {</span>
+<span class="add">+            int bit = pad_step / (2 * PAD_HOLD), sub = pad_step % (2 * PAD_HOLD);</span>
+<span class="add">+            uint8_t ui = latency &amp; 7;</span>
+<span class="add">+            if (bit &lt; 12) {</span>
+<span class="add">+                ui |= ((pad_bits &gt;&gt; (11 - bit)) &amp; 1) &lt;&lt; 6;      // data</span>
+<span class="add">+                if (sub &gt;= PAD_HOLD) ui |= 1 &lt;&lt; 5;              // clock high: the GPU samples on the rise</span>
+<span class="add">+            } else if (bit == 12) {</span>
+<span class="add">+                if (sub &lt; PAD_HOLD) ui |= 1 &lt;&lt; 4;               // latch: copy the 12 bits to the buttons</span>
+<span class="add">+            }</span>
+<span class="add">+            top-&gt;ui_in = ui;</span>
+<span class="add">+            if (++pad_step &gt; 13 * 2 * PAD_HOLD) pad_step = -1;</span>
+<span class="add">+        }</span>
+<span class="add">+</span>
+<span class="ctx">         // ---- falling edge</span>
+<span class="ctx">         top-&gt;clk = 0; top-&gt;eval();</span>
+<span class="ctx">         handle_pins();</span>
+<span class="add">+        cycles++;</span>
+<span class="ctx"> </span>
+<span class="ctx">         // ---- once per frame, when the beam has just left the image: show it</span>
+<span class="hunk">@@ -234,4 +263,39 @@</span>
+<span class="ctx">             const Uint8 *k = SDL_GetKeyboardState(nullptr);</span>
+<span class="ctx">             if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;</span>
+<span class="add">+</span>
+<span class="add">+            // F: smooth scaling on/off. Only changes how SDL scales 320x240 up; the GPU output is the same.</span>
+<span class="add">+            if (k[SDL_SCANCODE_F] &amp;&amp; !prev_f) {</span>
+<span class="add">+                smooth = !smooth;</span>
+<span class="add">+                SDL_SetTextureScaleMode(tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);</span>
+<span class="add">+                SDL_SetWindowTitle(win, smooth ? &quot;TinyGPU v2 (Verilator) - smooth&quot; : &quot;TinyGPU v2 (Verilator)&quot;);</span>
+<span class="add">+            }</span>
+<span class="add">+            prev_f = k[SDL_SCANCODE_F];</span>
+<span class="add">+            // P: save the frame at the GPU&#x27;s real resolution</span>
+<span class="add">+            if (k[SDL_SCANCODE_P] &amp;&amp; !prev_p) {</span>
+<span class="add">+                SDL_Surface *shot = SDL_CreateRGBSurfaceWithFormatFrom(fb.data(), W, H, 32, W * 4, SDL_PIXELFORMAT_RGB888);</span>
+<span class="add">+                char name[64]; snprintf(name, sizeof name, &quot;shot_%02d.bmp&quot;, shots++);</span>
+<span class="add">+                SDL_SaveBMP(shot, name);</span>
+<span class="add">+                SDL_FreeSurface(shot);</span>
+<span class="add">+                printf(&quot;saved %s\n&quot;, name); fflush(stdout);</span>
+<span class="add">+            }</span>
+<span class="add">+            prev_p = k[SDL_SCANCODE_P];</span>
+<span class="add">+</span>
+<span class="add">+            // keyboard -&gt; pad buttons, then start shifting them out</span>
+<span class="add">+            int up = k[SDL_SCANCODE_UP], down = k[SDL_SCANCODE_DOWN];</span>
+<span class="add">+            int left = k[SDL_SCANCODE_LEFT], right = k[SDL_SCANCODE_RIGHT];</span>
+<span class="add">+            int a = k[SDL_SCANCODE_Z], bb = k[SDL_SCANCODE_X];</span>
+<span class="add">+            int x = k[SDL_SCANCODE_C], y = k[SDL_SCANCODE_V];</span>
+<span class="add">+            pad_bits = bb &lt;&lt; 11 | y &lt;&lt; 10 | up &lt;&lt; 7 | down &lt;&lt; 6 | left &lt;&lt; 5 | right &lt;&lt; 4 | a &lt;&lt; 3 | x &lt;&lt; 2;</span>
+<span class="add">+            pad_step = 0;</span>
+<span class="add">+</span>
+<span class="add">+            // speed meter, every 2 seconds</span>
+<span class="add">+            auto now = std::chrono::steady_clock::now();</span>
+<span class="add">+            double dt = std::chrono::duration&lt;double&gt;(now - t0).count();</span>
+<span class="add">+            if (dt &gt;= 2.0) {</span>
+<span class="add">+                printf(&quot;%.1f VGA frames/s  (%.1f MHz simulated, real chip: 60 frames/s at 25 MHz)\n&quot;,</span>
+<span class="add">+                       (frames - last_frames) / dt, cycles / dt / 1e6);</span>
+<span class="add">+                fflush(stdout);</span>
+<span class="add">+                t0 = now; last_frames = frames; cycles = 0;</span>
+<span class="add">+            }</span>
+<span class="ctx">         }</span>
+<span class="ctx">     }</span></code></pre></details>
+<details class="full"><summary>第 6 步完整参考代码：<code>steps/step6.cpp</code>（311 行）</summary><pre class="code" data-lang="cpp"><button class="copy">复制</button><code>// step6.cpp: step 5 + gamepad from the keyboard, F (smooth) / P (screenshot) keys, speed meter.
+//            This is the finished simulator.
+//
+// QSPI pins (from src/project.v):
+//   uio[0] flash CS#   uio[1] IO0   uio[2] IO1   uio[3] SCK
+//   uio[4] IO2         uio[5] IO3   uio[6] RAM A CS#   uio[7] RAM B CS#
+// The design makes SCK = !clk, so SCK rises on the clk falling edge.
+// A memory chip samples IO on SCK rising and puts read data on IO on SCK falling.
+#include &lt;SDL.h&gt;
+#include &lt;verilated.h&gt;
+#include &quot;Vtt_um_pongsagon_tinygpu_v2.h&quot;
+
+#include &lt;chrono&gt;
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;vector&gt;
+
+// ---------------------------------------------------------------- QSPI device
+struct QspiDevice {
+    enum Phase { CMD, ADDR, DUMMY, DATA_OUT, DATA_IN, IGNORE };
+    std::vector&lt;uint8_t&gt; mem;
+    bool is_ram;
+    bool qpi = false;       // RAM only: after command 35h, commands also use 4 bits per clock
+    Phase phase = CMD;
+    int count = 0;          // clocks seen in the current phase
+    uint32_t cmd = 0, addr = 0;
+    int dummy = 0;          // dummy clocks between address and data
+    uint64_t nib = 0;       // nibble index inside the data phase
+    uint64_t falls = 0;     // SCK falling edges seen in DATA_OUT
+    int delay = 1;          // extra SCK cycles before read data appears (chip + pad delay)
+    uint8_t out = 0;        // nibble we drive onto IO[3:0]
+    bool driving = false;   // are we driving IO right now?
+
+    QspiDevice(size_t size, bool ram) : mem(size, 0), is_ram(ram) {}
+
+    // QSPI_DEBUG=N prints the first N transactions when they end
+    static inline int dbg = getenv(&quot;QSPI_DEBUG&quot;) ? atoi(getenv(&quot;QSPI_DEBUG&quot;)) : 0;
+
+    void select() {          // CS# went low: a new transaction starts with a command
+        phase = CMD; count = 0; cmd = 0; addr = 0; nib = 0; falls = 0; driving = false;
+    }
+    uint64_t n_txn = 0, n_rd = 0, n_wr = 0;   // statistics: transactions, bytes read, bytes written
+    void deselect() {        // CS# went high: the transaction is over
+        n_txn++;
+        if (phase == DATA_OUT) n_rd += nib / 2;
+        if (phase == DATA_IN) n_wr += nib / 2;
+        if (dbg &gt; 0) {
+            dbg--;
+            fprintf(stderr, &quot;%s cmd=%02x addr=%06x phase=%d nibbles=%llu\n&quot;, is_ram ? &quot;RAM  &quot; : &quot;FLASH&quot;,
+                    cmd, addr, phase, (unsigned long long)nib);
+        }
+        // 35h &quot;enter quad mode&quot; takes effect when CS# goes high
+        if (is_ram &amp;&amp; phase == CMD &amp;&amp; !qpi &amp;&amp; count == 8 &amp;&amp; cmd == 0x35) qpi = true;
+        driving = false;
+        phase = IGNORE;
+    }
+    // SCK rising edge: sample IO
+    void rise(uint8_t io /*4 bits*/) {
+        switch (phase) {
+        case CMD:
+            if (is_ram &amp;&amp; qpi) {
+                // RAM in quad mode: the command takes 2 clocks of 4 bits
+                cmd = (cmd &lt;&lt; 4) | io; count++;
+                if (count == 2) {
+                    if (cmd == 0x0B) { phase = ADDR; dummy = 4; }        // quad read, 4 wait clocks
+                    else if (cmd == 0x02) { phase = ADDR; dummy = 0; }   // quad write
+                    else { phase = IGNORE; fprintf(stderr, &quot;RAM: unknown QPI cmd %02x\n&quot;, cmd); }
+                    count = 0;
+                }
+            } else {
+                // 1 bit per clock on IO0, MSB first
+                cmd = (cmd &lt;&lt; 1) | (io &amp; 1); count++;
+                if (count == 8) {
+                    if (!is_ram &amp;&amp; cmd == 0xEB) { phase = ADDR; dummy = 6; count = 0; }   // flash quad read
+                    else if (is_ram &amp;&amp; cmd == 0x35) { /* wait for CS# high */ }
+                    else { phase = IGNORE; fprintf(stderr, &quot;%s: unknown cmd %02x\n&quot;, is_ram ? &quot;RAM&quot; : &quot;FLASH&quot;, cmd); }
+                }
+            }
+            break;
+        case ADDR:           // 24-bit address, 4 bits per clock = 6 clocks
+            addr = (addr &lt;&lt; 4) | io; count++;
+            if (count == 6) {
+                count = 0; nib = 0;
+                if (dummy &gt; 0) phase = DUMMY;
+                else phase = (is_ram &amp;&amp; cmd == 0x02) ? DATA_IN : DATA_OUT;
+            }
+            break;
+        case DUMMY:          // EBh: 2 mode clocks + 4 wait clocks = 6
+            if (++count == dummy) { phase = DATA_OUT; count = 0; }
+            break;
+        case DATA_IN: {      // write: store one nibble per clock, high nibble first
+            uint8_t &amp;b = mem[(addr + nib / 2) % mem.size()];
+            if ((nib &amp; 1) == 0) b = (b &amp; 0x0F) | (io &lt;&lt; 4);
+            else b = (b &amp; 0xF0) | io;
+            nib++;
+            break;
+        }
+        default: break;
+        }
+    }
+    // SCK falling edge: drive the next nibble, high nibble of each byte first
+    void fall() {
+        if (phase != DATA_OUT) return;
+        if (falls++ &lt; (uint64_t)delay) { out = 0; driving = true; return; }   // not ready yet
+        uint8_t b = mem[(addr + nib / 2) % mem.size()];
+        out = (nib &amp; 1) ? (b &amp; 0x0F) : (b &gt;&gt; 4);
+        driving = true;
+        nib++;
+    }
+};
+
+// The GPU draws a 320x240 image into the top-left corner of a 640x480 VGA frame.
+static const int W = 320, H = 240;
+
+int main(int argc, char **argv) {
+    // ---- command line
+    const char *model = &quot;../../tinygpu-v2/3Dmodels/teapot_992_cyan.bin&quot;;
+    int latency = 0;    // -l N: the design&#x27;s own QSPI latency setting, ui_in[2:0]
+    int headless = 0;   // -headless N: no window, run N VGA frames, save frames as PPM
+    int mem_delay = 1;  // -d N: memory read delay in SCK cycles
+    for (int i = 1; i &lt; argc; i++) {
+        if (!strcmp(argv[i], &quot;-l&quot;) &amp;&amp; i + 1 &lt; argc) latency = atoi(argv[++i]);
+        else if (!strcmp(argv[i], &quot;-d&quot;) &amp;&amp; i + 1 &lt; argc) mem_delay = atoi(argv[++i]);
+        else if (!strcmp(argv[i], &quot;-headless&quot;) &amp;&amp; i + 1 &lt; argc) headless = atoi(argv[++i]);
+        else if (argv[i][0] != &#x27;+&#x27;) model = argv[i];
+    }
+
+    // ---- the model file goes into the flash at address 0
+    QspiDevice flash(16 &lt;&lt; 20, false), ram(8 &lt;&lt; 20, true);
+    flash.delay = ram.delay = mem_delay;
+    FILE *f = fopen(model, &quot;rb&quot;);
+    if (!f) { fprintf(stderr, &quot;cannot open model %s\n&quot;, model); return 1; }
+    size_t n = fread(flash.mem.data(), 1, flash.mem.size(), f);
+    fclose(f);
+    printf(&quot;Loaded %s (%zu bytes, %d triangles)\n&quot;, model, n, flash.mem[1] &lt;&lt; 8 | flash.mem[0]);
+
+    // ---- window (skipped in headless mode)
+    SDL_Window *win = nullptr; SDL_Renderer *ren = nullptr; SDL_Texture *tex = nullptr;
+    if (!headless) {
+        if (SDL_Init(SDL_INIT_VIDEO) &lt; 0) { printf(&quot;SDL init failed\n&quot;); return 1; }
+        win = SDL_CreateWindow(&quot;TinyGPU v2 (Verilator)&quot;, SDL_WINDOWPOS_CENTERED,
+                               SDL_WINDOWPOS_CENTERED, W * 3, H * 3, SDL_WINDOW_SHOWN);
+        ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+        SDL_RenderSetLogicalSize(ren, W, H);
+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, W, H);
+    }
+    std::vector&lt;uint32_t&gt; fb(W * H, 0);   // our copy of the screen, 0x00RRGGBB per pixel
+    bool smooth = false;                  // F: pixel art (nearest) &lt;-&gt; linear filtering
+    bool prev_f = false, prev_p = false;  // key state last frame, to react once per press
+    int shots = 0;
+
+    // ---- the chip, same as step 1
+    Verilated::commandArgs(argc, argv);
+    auto *top = new Vtt_um_pongsagon_tinygpu_v2;
+    top-&gt;ena = 1;
+    top-&gt;ui_in = latency &amp; 7;
+    top-&gt;uio_in = 0;
+    top-&gt;rst_n = 0;
+    for (int i = 0; i &lt; 10; i++) { top-&gt;clk = 1; top-&gt;eval(); top-&gt;clk = 0; top-&gt;eval(); }
+    top-&gt;rst_n = 1;
+
+    // Our own copy of the beam position. src/vga.v resets x,y to 0 and steps them on
+    // every rising edge, so counting the same way keeps us in sync without extra pins.
+    int vx = 0, vy = 0;
+    uint64_t frames = 0;
+    bool quit = false;
+
+    // Gamepad PMOD: the GPU reads a SNES pad as 12 bits shifted in on ui_in[6] (data),
+    // clocked by ui_in[5] and latched by ui_in[4]. We play the pad&#x27;s side of that protocol.
+    uint16_t pad_bits = 0;   // {b,y,select,start,up,down,left,right,a,x,l,r}, 1 = pressed
+    int pad_step = -1;       // -1 = idle, else position in the shift sequence
+    const int PAD_HOLD = 4;  // hold each level 4 clocks: the GPU syncs these pins through 2 flip-flops
+
+    // speed meter
+    uint64_t cycles = 0, last_frames = 0;
+    auto t0 = std::chrono::steady_clock::now();
+    bool prev_sck = false, prev_fcs = true, prev_rcs = true;
+
+    // Called after every eval(): look at the QSPI pins the GPU drives, find the edges,
+    // let the memory react, and put its answer back on the GPU&#x27;s input pins.
+    auto handle_pins = [&amp;]() {
+        uint8_t o = top-&gt;uio_out;
+        bool fcs = o &amp; 0x01, rcs = o &amp; 0x40, sck = o &amp; 0x08;
+        if (prev_fcs &amp;&amp; !fcs) flash.select();
+        if (!prev_fcs &amp;&amp; fcs) flash.deselect();
+        if (prev_rcs &amp;&amp; !rcs) ram.select();
+        if (!prev_rcs &amp;&amp; rcs) ram.deselect();
+        uint8_t io = ((o &gt;&gt; 1) &amp; 3) | (((o &gt;&gt; 4) &amp; 3) &lt;&lt; 2);   // IO3..IO0 from uio[5,4,2,1]
+        if (!prev_sck &amp;&amp; sck) {
+            if (!fcs) flash.rise(io);
+            if (!rcs) ram.rise(io);
+        } else if (prev_sck &amp;&amp; !sck) {
+            if (!fcs) flash.fall();
+            if (!rcs) ram.fall();
+        }
+        prev_sck = sck; prev_fcs = fcs; prev_rcs = rcs;
+        uint8_t din = 0;
+        if (!fcs &amp;&amp; flash.driving) din = flash.out;
+        else if (!rcs &amp;&amp; ram.driving) din = ram.out;
+        // keep the output pins as they are, put our nibble on uio[1,2,4,5]
+        top-&gt;uio_in = (o &amp; ~0x36) | ((din &amp; 3) &lt;&lt; 1) | (((din &gt;&gt; 2) &amp; 3) &lt;&lt; 4);
+    };
+
+    while (!quit) {
+        // ---- rising edge
+        top-&gt;clk = 1; top-&gt;eval();
+        handle_pins();
+        if (++vx == 800) { vx = 0; if (++vy == 525) vy = 0; }   // 800 clocks per line, 525 lines
+
+        // uo_out = {HS, B0, G0, R0, VS, B1, G1, R1}: 2 bits per color, high bit in the low nibble
+        uint8_t u = top-&gt;uo_out;
+        if (vx &lt; W &amp;&amp; vy &lt; H) {
+            int r = ((u &gt;&gt; 0) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 4) &amp; 1);
+            int g = ((u &gt;&gt; 1) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 5) &amp; 1);
+            int b = ((u &gt;&gt; 2) &amp; 1) &lt;&lt; 1 | ((u &gt;&gt; 6) &amp; 1);
+            fb[vy * W + vx] = (r * 85) &lt;&lt; 16 | (g * 85) &lt;&lt; 8 | (b * 85);   // 0..3 -&gt; 0..255
+        }
+
+        // ---- gamepad: shift out 12 bits, MSB first, then pulse latch
+        if (pad_step &gt;= 0) {
+            int bit = pad_step / (2 * PAD_HOLD), sub = pad_step % (2 * PAD_HOLD);
+            uint8_t ui = latency &amp; 7;
+            if (bit &lt; 12) {
+                ui |= ((pad_bits &gt;&gt; (11 - bit)) &amp; 1) &lt;&lt; 6;      // data
+                if (sub &gt;= PAD_HOLD) ui |= 1 &lt;&lt; 5;              // clock high: the GPU samples on the rise
+            } else if (bit == 12) {
+                if (sub &lt; PAD_HOLD) ui |= 1 &lt;&lt; 4;               // latch: copy the 12 bits to the buttons
+            }
+            top-&gt;ui_in = ui;
+            if (++pad_step &gt; 13 * 2 * PAD_HOLD) pad_step = -1;
+        }
+
+        // ---- falling edge
+        top-&gt;clk = 0; top-&gt;eval();
+        handle_pins();
+        cycles++;
+
+        // ---- once per frame, when the beam has just left the image: show it
+        if (vx == 0 &amp;&amp; vy == H) {
+            frames++;
+            if (headless) {
+                if (frames % 10 == 0 || frames == (uint64_t)headless) {
+                    char name[64]; snprintf(name, sizeof name, &quot;frame_%03llu.ppm&quot;, (unsigned long long)frames);
+                    FILE *pf = fopen(name, &quot;wb&quot;);          // PPM: tiny header + raw RGB bytes
+                    fprintf(pf, &quot;P6 %d %d 255\n&quot;, W, H);
+                    for (uint32_t px : fb) { uint8_t c[3] = {uint8_t(px &gt;&gt; 16), uint8_t(px &gt;&gt; 8), uint8_t(px)}; fwrite(c, 1, 3, pf); }
+                    fclose(pf);
+                    printf(&quot;frame %llu saved | flash txn %llu rd %llu | ram txn %llu rd %llu wr %llu\n&quot;, (unsigned long long)frames,
+                           (unsigned long long)flash.n_txn, (unsigned long long)flash.n_rd,
+                           (unsigned long long)ram.n_txn, (unsigned long long)ram.n_rd, (unsigned long long)ram.n_wr); fflush(stdout);
+                }
+                if (frames &gt;= (uint64_t)headless) quit = true;
+                continue;
+            }
+            SDL_UpdateTexture(tex, nullptr, fb.data(), W * 4);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            SDL_RenderPresent(ren);
+            SDL_Event e;
+            while (SDL_PollEvent(&amp;e)) if (e.type == SDL_QUIT) quit = true;
+            const Uint8 *k = SDL_GetKeyboardState(nullptr);
+            if (k[SDL_SCANCODE_Q] || k[SDL_SCANCODE_ESCAPE]) quit = true;
+
+            // F: smooth scaling on/off. Only changes how SDL scales 320x240 up; the GPU output is the same.
+            if (k[SDL_SCANCODE_F] &amp;&amp; !prev_f) {
+                smooth = !smooth;
+                SDL_SetTextureScaleMode(tex, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+                SDL_SetWindowTitle(win, smooth ? &quot;TinyGPU v2 (Verilator) - smooth&quot; : &quot;TinyGPU v2 (Verilator)&quot;);
+            }
+            prev_f = k[SDL_SCANCODE_F];
+            // P: save the frame at the GPU&#x27;s real resolution
+            if (k[SDL_SCANCODE_P] &amp;&amp; !prev_p) {
+                SDL_Surface *shot = SDL_CreateRGBSurfaceWithFormatFrom(fb.data(), W, H, 32, W * 4, SDL_PIXELFORMAT_RGB888);
+                char name[64]; snprintf(name, sizeof name, &quot;shot_%02d.bmp&quot;, shots++);
+                SDL_SaveBMP(shot, name);
+                SDL_FreeSurface(shot);
+                printf(&quot;saved %s\n&quot;, name); fflush(stdout);
+            }
+            prev_p = k[SDL_SCANCODE_P];
+
+            // keyboard -&gt; pad buttons, then start shifting them out
+            int up = k[SDL_SCANCODE_UP], down = k[SDL_SCANCODE_DOWN];
+            int left = k[SDL_SCANCODE_LEFT], right = k[SDL_SCANCODE_RIGHT];
+            int a = k[SDL_SCANCODE_Z], bb = k[SDL_SCANCODE_X];
+            int x = k[SDL_SCANCODE_C], y = k[SDL_SCANCODE_V];
+            pad_bits = bb &lt;&lt; 11 | y &lt;&lt; 10 | up &lt;&lt; 7 | down &lt;&lt; 6 | left &lt;&lt; 5 | right &lt;&lt; 4 | a &lt;&lt; 3 | x &lt;&lt; 2;
+            pad_step = 0;
+
+            // speed meter, every 2 seconds
+            auto now = std::chrono::steady_clock::now();
+            double dt = std::chrono::duration&lt;double&gt;(now - t0).count();
+            if (dt &gt;= 2.0) {
+                printf(&quot;%.1f VGA frames/s  (%.1f MHz simulated, real chip: 60 frames/s at 25 MHz)\n&quot;,
+                       (frames - last_frames) / dt, cycles / dt / 1e6);
+                fflush(stdout);
+                t0 = now; last_frames = frames; cycles = 0;
+            }
+        }
+    }
+
+    top-&gt;final();
+    delete top;
+    if (headless) return 0;
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}</code></pre></details>
+<table>
+<tr><th>按键</th><th>手柄</th><th>作用</th></tr>
+<tr><td>方向键</td><td>十字键</td><td>旋转模型</td></tr>
+<tr><td>Z / X</td><td>A / B</td><td>拉近 / 拉远</td></tr>
+<tr><td>C / V</td><td>X / Y</td><td>旋转光源（纯色模型）</td></tr>
+<tr><td>F / P / Q</td><td>—</td><td>平滑 / 截图 / 退出</td></tr>
+</table>
+<div class="check"><b>检查点</b>你的 <code>step6.cpp</code> 应该和 <code>tinygpu-v2/verilator_sim/sim.cpp</code> 渲染出完全一样的画面。用 <code>-headless 100</code> 各跑一次，再用 <code>cmp</code> 比较两边的 <code>frame_100.ppm</code>，没有输出就是完全相同。</div>
+
+<h2 id="mods">9. 硬件改造</h2>
+<p>仿真器能跑以后，就可以改 GPU 本身了。改 <code>src/</code> 里的 Verilog，重新运行 <code>build.sh</code>，就能看到效果。下面三个改造（以及第 11 章的性能优化）已经做在 <code>tt_um_pongsagon_tinygpu_v2</code> 里了，在源码中搜 <code>MOD</code> 就能找到。用 <code>git diff src/</code> 可以看到和作者原版的全部差异。</p>
+
+<h3 id="mod1">改造 1：三角形上限 1023 → 2047</h3>
+<p><b>问题</b>：<code>numtri</code>（三角形数量）是 10 位寄存器，最大 1023。给它一个 2000 个三角形的模型，2000 的二进制是 <code>111 1101 0000</code>，最高位被截掉，变成 976，于是只画出了一部分。</p>
+<p><b>改法</b>：位宽是一连串的，要顺着数据流全部改到：</p>
+<ol>
+<li><code>numtri</code>、<code>tri_idx</code>：10 → 11 位。</li>
+<li>字节偏移：2047 × 28 + 32768 = 90084，超过 16 位能表示的 65535，所以 <code>i_numtri_byte</code>、<code>numtri_byte*</code>、<code>tri_idx_addr*</code> 都要 16 → 17 位。</li>
+<li>拼接地址的 <code>{8'b0, x}</code> 改成 <code>{7'b0, x}</code>，总宽度保持 24 位。</li>
+<li>读文件头时，<code>numtri[10:8]</code> 要从 <code>pixels[3][2:0]</code> 取 3 位，而不是原来的 2 位。</li>
+</ol>
+<p><b>验证</b>：闪存读取次数从 10737（= 1 + 976 × 11）变成 22001（= 1 + 2000 × 11）。</p>
+<div class="pair">
+<figure><img src="img/torus_before.png" alt="改造前"><figcaption>改造前：只读到 976 个三角形</figcaption></figure>
+<figure><img src="img/torus_after.png" alt="改造后"><figcaption>改造后：2000 个三角形全部渲染（侧视角）</figcaption></figure>
+</div>
+<p>测试模型是用 Python 生成的甜甜圈（40 × 25 × 2 = 2000 个三角形），再用作者的 <code>OBJconverter</code> 转成 .bin。转换工具需要 GLM（一个只有头文件的 3D 数学库），编译方法：</p>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>brew install glm
+cd tinygpu-v2/OBJconverter
+mkdir -p includes &amp;&amp; ln -sfn /opt/homebrew/include/glm includes/glm   # 代码写死了 includes/glm/ 路径
+g++ -std=c++17 -O2 *.cpp -o main -I.
+mkdir -p input_model output &amp;&amp; cp 你的模型.obj input_model/
+./main 你的模型.obj false pink      # 参数：文件名、有没有纹理、颜色；输出 output/output.bin</code></pre>
+<p>OBJ 的面必须写成 <code>f v/vt/vn v/vt/vn v/vt/vn</code> 的形式（三角形，带 UV 和法线）。</p>
+
+<h3 id="mod2">改造 2：可编程调色板</h3>
+<p><b>原来的问题</b>：</p>
+<ul>
+<li>纯色模式：每个像素 4 bit = 2 位颜色编号 + 2 位亮度，每种颜色只有 4 档明暗。</li>
+<li>纹理模式：4 bit 按固定规则当 RGB（红 1 位、绿 2 位、蓝 1 位），棕色、米色这类颜色根本表示不了。</li>
+</ul>
+<p><b>改法</b>：让模型文件自带一个 16 色调色板，GPU 启动时读进 16 个 6 位寄存器，输出时用像素值去查表。</p>
+<table>
+<tr><th>闪存地址</th><th>原格式</th><th>新格式（字节 2 的 bit1 = 1）</th></tr>
+<tr><td>0–1</td><td>三角形数（小端）</td><td>不变</td></tr>
+<tr><td>2</td><td>bit0 = 有纹理</td><td>bit0 = 有纹理，<b>bit1 = 有调色板</b></td></tr>
+<tr><td>3–18</td><td>纹理或三角形</td><td><b>16 字节调色板</b>，每字节 <code>00RRGGBB</code></td></tr>
+<tr><td>之后</td><td>…</td><td>原来的内容整体后移 16 字节</td></tr>
+</table>
+<p>硬件改动：</p>
+<ol>
+<li><code>project.v</code>：新增 <code>has_pal</code>、<code>pal[16]</code>；新状态 19–21 从闪存地址 3 读 32 个 nibble 进调色板（照抄状态 3/4 的“等 24 周期再连续读”）；搬运循环的闪存偏移 +16；输出时先选出 6 位颜色 <code>out_color</code> 再接到引脚。</li>
+<li><code>vsfs.v</code>：有调色板时，纯色模式的像素值改成 16 档亮度 <code>dot_result[7:4]</code>（光照方向和法线的点积），并把 0 留给背景。</li>
+<li>没有调色板的旧模型完全按原逻辑走，闪存读取次数和改之前一样（10913 / 29825），这是回归测试。</li>
+</ol>
+<p>调色板由 <code>OBJconverter/palette_tool.py</code> 生成。它用 <code>uv run</code> 运行：脚本开头声明了依赖（Pillow、NumPy），uv 会建一个隔离的环境，不往系统 Python 里装东西。</p>
+<pre class="code" data-lang="sh"><button class="copy">复制</button><code>cd tinygpu-v2/OBJconverter
+uv run palette_tool.py flat  ../3Dmodels/torus_2000_pink.bin ../3Dmodels/torus_2000_gold_pal.bin 255,190,40
+uv run palette_tool.py tex   ../3Dmodels/earth_960_tex.bin  ../3Dmodels/jupiter_960_pal.bin   jupiter
+uv run palette_tool.py tex   ../3Dmodels/earth_960_tex.bin  ../3Dmodels/my_planet.bin       my_photo.jpg
+uv run palette_tool.py fixed ../3Dmodels/earth_960_tex.bin  ../3Dmodels/jupiter_960_fixed.bin jupiter   # 原版方法，用来对比</code></pre>
+<ul>
+<li><b>纹理挑色</b>：从 VGA 能显示的 64 色里贪心地挑，每次挑“加进来以后整张图误差下降最多”的颜色，挑满 15 个或者再加也没用了就停。然后用 Floyd–Steinberg 抖动：把每个像素的量化误差分摊给右边和下面的邻居，用像素的混合来模拟没有的颜色。</li>
+<li><b>光照渐变</b>：在“暗 → 本色 → 偏白高光”这条曲线附近，找出 64 色里所有色相对得上的颜色，按亮度排开，铺满 15 档。色相判断用了两条规则：和曲线上对应点的夹角要小；本色里明显“红大于绿”的通道顺序，候选颜色不能反过来。</li>
+</ul>
+<div class="pair">
+<figure><img src="img/jupiter_fixed.png" alt="固定配色"><figcaption>原版固定 RGB121：木星的棕色和米色显示不了</figcaption></figure>
+<figure><img src="img/jupiter_pal.png" alt="调色板"><figcaption>调色板 + 抖动：同样的 64 色硬件</figcaption></figure>
+<figure><img src="img/teapot.png" alt="原茶壶"><figcaption>原版：每种颜色 4 档亮度</figcaption></figure>
+<figure><img src="img/teapot_pal.png" alt="调色板茶壶"><figcaption>调色板：更多档亮度</figcaption></figure>
+</div>
+<figure><img src="img/torus_gold.png" alt="金色甜甜圈" style="max-width:60%"><figcaption>2000 个三角形 + 金色光照渐变（8 种不同颜色）</figcaption></figure>
+<div class="warn"><b>上限在显示器输出</b>：TinyVGA 每个通道只有 2 bit，总共 64 色。每种色相能用的颜色很少，金色只凑得出 8 档左右，有些颜色凑不出 3 档。调色板解决的是“选哪 16 色”，解决不了“只有 64 色”。</div>
+
+<h3 id="mod3">改造 3：平滑与截图</h3>
+<p>这一项只改仿真器，不改硬件，代码就是第 6 步里的 F 键和 P 键。平滑只是让放大后的边缘柔和一些，像素数量没有变多。</p>
+
+<h3>全部硬件改动</h3>
+<details><summary>git diff src/（project.v、vsfs.v、dot4.v）</summary><pre class="code diffcode"><code><span class="file">src/dot4.v</span>
+<span class="hunk">@@ -35,7 +35,8 @@ module dot4(</span>
+<span class="ctx">     wire mul_done;</span>
+<span class="ctx">     wire mul_busy;</span>
+<span class="ctx">     wire mul_aux;</span>
+<span class="del">-    slowmpy #(.LGNA(4),.NA(16)) mul2 (.i_clk (clk), .i_reset(reset), .i_stb(mul_start),.i_a(mul_a)</span>
+<span class="add">+    fastmpy #(.LGNA(4),.NA(16)) mul2    // MOD perf: was slowmpy (18 clk), now 6 clk</span>
+<span class="add">+    (.i_clk (clk), .i_reset(reset), .i_stb(mul_start),.i_a(mul_a)</span>
+<span class="ctx">     			,.i_b(mul_b),.i_aux(1&#x27;b0),.o_done(mul_done),.o_p(mul_result)</span>
+<span class="ctx">     			,.o_busy(mul_busy),.o_aux(mul_aux));</span>
+<span class="ctx"> </span>
+<span class="file">src/project.v</span>
+<span class="hunk">@@ -150,11 +150,16 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">   wire [3:0] vsfs_data_in;</span>
+<span class="ctx">   wire do_swap;</span>
+<span class="ctx">   reg start_vsfs;</span>
+<span class="del">-  reg [9:0] numtri;         // &lt;1024 tri</span>
+<span class="add">+  reg [10:0] numtri;        // MOD: &lt;2048 tri (was [9:0], &lt;1024)</span>
+<span class="ctx"> </span>
+<span class="ctx"> </span>
+<span class="ctx">   // main FSM</span>
+<span class="ctx">   reg has_tex; </span>
+<span class="add">+  // MOD palette: flash byte 2 bit 1 = model carries a 16-color palette (16 bytes after the header)</span>
+<span class="add">+  reg has_pal;</span>
+<span class="add">+  reg [5:0] pal [15:0];      // 16 entries x RRGGBB</span>
+<span class="add">+  reg [3:0] pal_hi;          // high nibble of the palette byte being read</span>
+<span class="add">+</span>
+<span class="ctx">   reg [4:0] fsm_state;        // 0-31: state</span>
+<span class="ctx">   reg [4:0] read_delay;       // flash: 24, RAM R: 16,</span>
+<span class="ctx">   reg [17:0] numread;         // #4bit read, &gt;153600 (#z pixel)</span>
+<span class="hunk">@@ -165,12 +170,12 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">   wire [9:0] yplus1;          // to set addr for the next line</span>
+<span class="ctx">   assign yplus1 = y + 1;</span>
+<span class="ctx">   //</span>
+<span class="del">-  reg [15:0] i_numtri_byte;    // for loop read numtri, 1024x28=28672+32768 &lt;65536</span>
+<span class="del">-  wire [15:0] numtri_byte;     // numtri * 22 (2 x 3xyz x 3vert + 4 (normal/color)), 22528</span>
+<span class="del">-  wire [15:0] numtri_byte_tex; // numtri * 28 (22 + 2x3 (uv x 3vert)) + 32768;</span>
+<span class="del">-  assign numtri_byte = {2&#x27;b0,numtri,4&#x27;b0} + {4&#x27;b0,numtri,2&#x27;b0} + {5&#x27;b0,numtri,1&#x27;b0};        // 16+4+2</span>
+<span class="add">+  reg [16:0] i_numtri_byte;    // MOD: 17 bit, 2047x28+32768=90084 &gt;65535</span>
+<span class="add">+  wire [16:0] numtri_byte;     // MOD: 17 bit. numtri * 22 (2 x 3xyz x 3vert + 4 (normal/color)), 22528</span>
+<span class="add">+  wire [16:0] numtri_byte_tex; // MOD: 17 bit. numtri * 28 (22 + 2x3 (uv x 3vert)) + 32768;</span>
+<span class="add">+  assign numtri_byte = {2&#x27;b0,numtri,4&#x27;b0} + {4&#x27;b0,numtri,2&#x27;b0} + {5&#x27;b0,numtri,1&#x27;b0};        // 16+4+2 (each term now 17 bit)</span>
+<span class="ctx">   assign numtri_byte_tex = {2&#x27;b0,numtri,4&#x27;b0} + {3&#x27;b0,numtri,3&#x27;b0} </span>
+<span class="del">-                            + {4&#x27;b0,numtri,2&#x27;b0} + {16&#x27;h8000};    // 16+8+4</span>
+<span class="add">+                            + {4&#x27;b0,numtri,2&#x27;b0} + {17&#x27;h08000};   // 16+8+4</span>
+<span class="ctx">   </span>
+<span class="ctx">   //</span>
+<span class="ctx">   reg display_start_read;</span>
+<span class="hunk">@@ -269,6 +274,7 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">       .evenframe(evenframe),</span>
+<span class="ctx">       .gamepad_input(gamepad_input),</span>
+<span class="ctx">       .has_tex(has_tex),</span>
+<span class="add">+      .has_pal(has_pal),          // MOD palette</span>
+<span class="ctx"> </span>
+<span class="ctx">       //</span>
+<span class="ctx">       // .debug_x_model_v0(debug_x_model_v0),</span>
+<span class="hunk">@@ -321,19 +327,24 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">   color_palette _color(.spi_data(spi_data),.color(color));</span>
+<span class="ctx"> </span>
+<span class="ctx">   // pixel spi data to uo_out</span>
+<span class="del">-  assign uo_out[0] = (setblack_?0: (has_tex)? spi_data[3] : color[5]); //R1</span>
+<span class="del">-  assign uo_out[1] = (setblack_?0: (has_tex)? spi_data[2] : color[3]); //G1</span>
+<span class="del">-  assign uo_out[2] = (setblack_?0: (has_tex)? spi_data[0] : color[1]); //B1</span>
+<span class="add">+  // MOD palette: pick the 6-bit RRGGBB color once, then drive the pins from it</span>
+<span class="add">+  wire [5:0] out_color = has_pal ? pal[spi_data] :</span>
+<span class="add">+                         has_tex ? {spi_data[3], spi_data[3], spi_data[2], spi_data[1], spi_data[0], spi_data[0]} :</span>
+<span class="add">+                         color;</span>
+<span class="add">+  assign uo_out[0] = setblack_ ? 0 : out_color[5]; //R1</span>
+<span class="add">+  assign uo_out[1] = setblack_ ? 0 : out_color[3]; //G1</span>
+<span class="add">+  assign uo_out[2] = setblack_ ? 0 : out_color[1]; //B1</span>
+<span class="ctx">   assign uo_out[3] = VS;</span>
+<span class="del">-  assign uo_out[4] = (setblack_?0: (has_tex)? spi_data[3] : color[4]); //R0</span>
+<span class="del">-  assign uo_out[5] = (setblack_?0: (has_tex)? spi_data[1] : color[2]); //G0</span>
+<span class="del">-  assign uo_out[6] = (setblack_?0: (has_tex)? spi_data[0] : color[0]); //B0</span>
+<span class="add">+  assign uo_out[4] = setblack_ ? 0 : out_color[4]; //R0</span>
+<span class="add">+  assign uo_out[5] = setblack_ ? 0 : out_color[2]; //G0</span>
+<span class="add">+  assign uo_out[6] = setblack_ ? 0 : out_color[0]; //B0</span>
+<span class="ctx">   assign uo_out[7] = HS;</span>
+<span class="ctx">   </span>
+<span class="ctx">   </span>
+<span class="ctx">   always @(posedge clk) begin</span>
+<span class="ctx">     if(!rst_n) begin</span>
+<span class="ctx">       has_tex &lt;= 0;</span>
+<span class="add">+      has_pal &lt;= 0;</span>
+<span class="ctx">       fsm_state &lt;= 0;</span>
+<span class="ctx">       read_delay &lt;= 0;</span>
+<span class="ctx">       numread &lt;= 0;</span>
+<span class="hunk">@@ -409,12 +420,13 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">         5: begin</span>
+<span class="ctx">           display_stop_txn &lt;= 0;</span>
+<span class="ctx">           has_tex &lt;= pixels[5][0];</span>
+<span class="del">-          numtri[9:8] &lt;= pixels[3][1:0];</span>
+<span class="add">+          has_pal &lt;= pixels[5][1];           // MOD palette</span>
+<span class="add">+          numtri[10:8] &lt;= pixels[3][2:0];    // MOD: 3 high bits (was [9:8] &lt;= [1:0])</span>
+<span class="ctx">           numtri[3:0] &lt;= pixels[1];</span>
+<span class="ctx">           numtri[7:4] &lt;= pixels[0];</span>
+<span class="ctx">           i_numtri_byte &lt;= 0;</span>
+<span class="del">-          display_addr &lt;= 3;    // 1st addr of tex / tri</span>
+<span class="del">-          fsm_state &lt;= 6;</span>
+<span class="add">+          display_addr &lt;= pixels[5][1] ? 24&#x27;d19 : 24&#x27;d3;    // MOD: 1st addr of tex / tri (after palette)</span>
+<span class="add">+          fsm_state &lt;= pixels[5][1] ? 5&#x27;d19 : 5&#x27;d6;         // MOD: load palette first</span>
+<span class="ctx">         end</span>
+<span class="ctx"> </span>
+<span class="ctx">         // 2 cases</span>
+<span class="hunk">@@ -464,7 +476,7 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">           spi_select_ROM &lt;= 0;</span>
+<span class="ctx">           display_start_write &lt;= 1;</span>
+<span class="ctx">           // addr of ram</span>
+<span class="del">-          display_addr &lt;= 24&#x27;d153600 + {8&#x27;b0,i_numtri_byte};</span>
+<span class="add">+          display_addr &lt;= 24&#x27;d153600 + {7&#x27;b0,i_numtri_byte};</span>
+<span class="ctx">           display_data_in &lt;= buffer[numread[1:0] + 2&#x27;b10];    // little-&gt;big</span>
+<span class="ctx">           numread &lt;= numread + 1;</span>
+<span class="ctx">           fsm_state &lt;= 10;</span>
+<span class="hunk">@@ -479,7 +491,7 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx">               numread &lt;= 0;</span>
+<span class="ctx">               display_stop_txn &lt;= 1;</span>
+<span class="ctx">               // addr of flash</span>
+<span class="del">-              display_addr &lt;= {8&#x27;b0,i_numtri_byte} + 5; // 5 = offset #tri+hastex 3byte + next 2 byte</span>
+<span class="add">+              display_addr &lt;= {7&#x27;b0,i_numtri_byte} + (has_pal ? 24&#x27;d21 : 24&#x27;d5); // MOD: +16 when a palette sits before the data</span>
+<span class="ctx">               i_numtri_byte &lt;= i_numtri_byte + 2;</span>
+<span class="ctx">               fsm_state &lt;= 6;</span>
+<span class="ctx">             end</span>
+<span class="hunk">@@ -488,6 +500,39 @@ module tt_um_pongsagon_tinygpu_v2 (</span>
+<span class="ctx"> </span>
+<span class="ctx"> </span>
+<span class="ctx"> </span>
+<span class="add">+      // MOD palette (fsm 19 - 21): read 16 bytes at flash addr 3 into pal[]</span>
+<span class="add">+        19: begin</span>
+<span class="add">+          spi_select_ROM &lt;= 1;</span>
+<span class="add">+          display_start_read &lt;= 1;</span>
+<span class="add">+          display_addr &lt;= 3;</span>
+<span class="add">+          numread &lt;= 0;</span>
+<span class="add">+          fsm_state &lt;= 20;</span>
+<span class="add">+        end</span>
+<span class="add">+        //   -- wait for the first flash nibble, same 24 clk as fsm 3</span>
+<span class="add">+        20: begin</span>
+<span class="add">+          display_start_read &lt;= 0;</span>
+<span class="add">+          if(read_delay == 24) begin</span>
+<span class="add">+            read_delay &lt;= 0;</span>
+<span class="add">+            pal_hi &lt;= spi_data;</span>
+<span class="add">+            numread &lt;= 1;</span>
+<span class="add">+            fsm_state &lt;= 21;</span>
+<span class="add">+          end</span>
+<span class="add">+          else begin</span>
+<span class="add">+            read_delay &lt;= read_delay + 1;</span>
+<span class="add">+          end</span>
+<span class="add">+        end</span>
+<span class="add">+        //   -- one nibble per clk: even = high nibble, odd = low nibble -&gt; pal[numread/2]</span>
+<span class="add">+        21: begin</span>
+<span class="add">+          if (numread[0]) pal[numread[4:1]] &lt;= {pal_hi[1:0], spi_data};</span>
+<span class="add">+          else pal_hi &lt;= spi_data;</span>
+<span class="add">+          numread &lt;= numread + 1;</span>
+<span class="add">+          if (numread == 31) begin</span>
+<span class="add">+            numread &lt;= 0;</span>
+<span class="add">+            display_stop_txn &lt;= 1;</span>
+<span class="add">+            fsm_state &lt;= 6;</span>
+<span class="add">+          end</span>
+<span class="add">+        end</span>
+<span class="add">+</span>
+<span class="ctx">       // 2. RAM front -&gt; vga uo_out[] + clear Back (fsm 11 - 16)</span>
+<span class="ctx">         //  - wait for eof last line y and x 16 clk ahead to read the first pixel </span>
+<span class="ctx">         11: begin</span>
+<span class="file">src/vsfs.v</span>
+<span class="hunk">@@ -91,12 +91,13 @@ module vsfs (</span>
+<span class="ctx">   	output  reg 				vsfs_running,</span>
+<span class="ctx">   	input 	wire [9:0]  x,</span>
+<span class="ctx">   	input 	wire [9:0]  y,</span>
+<span class="del">-  	input		wire [9:0]	numtri,</span>
+<span class="add">+  	input		wire [10:0]	numtri,      // MOD: was [9:0]</span>
+<span class="ctx">   	input   wire 				evenframe,</span>
+<span class="ctx"> </span>
+<span class="ctx">   	// gamepad input</span>
+<span class="ctx">   	input 	wire [7:0]  gamepad_input,</span>
+<span class="ctx">   	input   wire 				has_tex,</span>
+<span class="add">+  	input   wire 				has_pal,      // MOD palette: 16-level shading</span>
+<span class="ctx">   	</span>
+<span class="ctx"> </span>
+<span class="ctx">     // things to watch</span>
+<span class="hunk">@@ -131,7 +132,8 @@ module vsfs (</span>
+<span class="ctx"> 	wire div_dbz;</span>
+<span class="ctx"> 	wire div_ovf;</span>
+<span class="ctx"> 	// Q16.16</span>
+<span class="del">-  div div1 (.clk (clk), .rst(reset),.start(div_start),.done(div_done)</span>
+<span class="add">+  fastdiv div1 (    // MOD perf: was div (2 iterations per clock now)</span>
+<span class="add">+           .clk (clk), .rst(reset),.start(div_start),.done(div_done)</span>
+<span class="ctx">   		  ,.a(div_a),.b(div_b),.val(div_result)</span>
+<span class="ctx">   		  ,.busy(div_busy),.valid(div_valid),.dbz(div_dbz),.ovf(div_ovf));</span>
+<span class="ctx"> </span>
+<span class="hunk">@@ -146,7 +148,8 @@ module vsfs (</span>
+<span class="ctx"> 	wire div2_valid;</span>
+<span class="ctx"> 	wire div2_dbz;</span>
+<span class="ctx"> 	wire div2_ovf;</span>
+<span class="del">-  div #(.WIDTH(40),.FBITS(20)) div2 </span>
+<span class="add">+  fastdiv #(.WIDTH(40),.FBITS(20)) div2    // MOD perf: was div</span>
+<span class="add">+   </span>
+<span class="ctx">     		  (.clk (clk), .rst(reset),.start(div2_start),.done(div2_done)</span>
+<span class="ctx">     		  ,.a(div2_a),.b(div2_b),.val(div2_result)</span>
+<span class="ctx">     		  ,.busy(div2_busy),.valid(div2_valid),.dbz(div2_dbz),.ovf(div2_ovf));</span>
+<span class="hunk">@@ -159,7 +162,8 @@ module vsfs (</span>
+<span class="ctx">   wire mul_done;</span>
+<span class="ctx">   wire mul_busy;</span>
+<span class="ctx">   wire mul_aux;</span>
+<span class="del">-  slowmpy #(.LGNA(5),.NA(22)) mul </span>
+<span class="add">+  fastmpy #(.LGNA(5),.NA(22)) mul    // MOD perf: was slowmpy (24 clk), now 8 clk</span>
+<span class="add">+  </span>
+<span class="ctx">   			(.i_clk (clk), .i_reset(reset), .i_stb(mul_start),.i_a(mul_a)</span>
+<span class="ctx">   			,.i_b(mul_b),.i_aux(1&#x27;b0),.o_done(mul_done),.o_p(mul_result)</span>
+<span class="ctx">   			,.o_busy(mul_busy),.o_aux(mul_aux));</span>
+<span class="hunk">@@ -222,11 +226,11 @@ module vsfs (</span>
+<span class="ctx"> 	// read tri from RAM</span>
+<span class="ctx"> 	reg [4:0] read_delay;</span>
+<span class="ctx"> 	reg [17:0] numread;  </span>
+<span class="del">-	reg [9:0] tri_idx;									// max 1024 tri</span>
+<span class="del">-	wire [15:0] tri_idx_addr;     			// in byte: numtri * 22 (2 x 3xyz x 3vert + 4 (normal/color));</span>
+<span class="del">-  wire [15:0] tri_idx_addr_tex;</span>
+<span class="add">+	reg [10:0] tri_idx;									// MOD: max 2048 tri (was [9:0])</span>
+<span class="add">+	wire [16:0] tri_idx_addr;       // MOD: 17 bit     			// in byte: numtri * 22 (2 x 3xyz x 3vert + 4 (normal/color));</span>
+<span class="add">+  wire [16:0] tri_idx_addr_tex;   // MOD: 17 bit</span>
+<span class="ctx">   assign tri_idx_addr = {2&#x27;b0,tri_idx,4&#x27;b0} + {4&#x27;b0,tri_idx,2&#x27;b0} + {5&#x27;b0,tri_idx,1&#x27;b0};</span>
+<span class="del">-	assign tri_idx_addr_tex = {2&#x27;b0,tri_idx,4&#x27;b0} + {3&#x27;b0,tri_idx,3&#x27;b0} + {4&#x27;b0,tri_idx,2&#x27;b0} + {16&#x27;h8000};</span>
+<span class="add">+	assign tri_idx_addr_tex = {2&#x27;b0,tri_idx,4&#x27;b0} + {3&#x27;b0,tri_idx,3&#x27;b0} + {4&#x27;b0,tri_idx,2&#x27;b0} + {17&#x27;h08000};</span>
+<span class="ctx"> 	</span>
+<span class="ctx"> 	reg signed [15:0] tri_xyz [13:0];		</span>
+<span class="ctx"> 	</span>
+<span class="hunk">@@ -331,6 +335,19 @@ module vsfs (</span>
+<span class="ctx">   reg signed [19:0] e0;</span>
+<span class="ctx">   reg signed [19:0] e1;</span>
+<span class="ctx">   reg signed [19:0] e2;</span>
+<span class="add">+  // MOD perf: early rejection of a 4-pixel group, before any memory access.</span>
+<span class="add">+  // Edge functions are linear along x, so pixel i of the group has e + i*de.</span>
+<span class="add">+  // If one edge is negative at both ends (i = 0 and i = 3) the whole group is outside.</span>
+<span class="add">+  wire signed [19:0] de0 = y_screen_v1 - y_screen_v0;</span>
+<span class="add">+  wire signed [19:0] de1 = y_screen_v2 - y_screen_v1;</span>
+<span class="add">+  wire signed [19:0] de2 = y_screen_v0 - y_screen_v2;</span>
+<span class="add">+  wire signed [19:0] e0_3 = e0 + de0 + (de0 &lt;&lt;&lt; 1);</span>
+<span class="add">+  wire signed [19:0] e1_3 = e1 + de1 + (de1 &lt;&lt;&lt; 1);</span>
+<span class="add">+  wire signed [19:0] e2_3 = e2 + de2 + (de2 &lt;&lt;&lt; 1);</span>
+<span class="add">+  wire grp_outside = ((e0 &lt; 0) &amp;&amp; (e0_3 &lt; 0)) || ((e1 &lt; 0) &amp;&amp; (e1_3 &lt; 0)) || ((e2 &lt; 0) &amp;&amp; (e2_3 &lt; 0));</span>
+<span class="add">+  reg grp_dirty;                          // MOD perf: some pixel of the group passed the Z test</span>
+<span class="add">+  reg [3:0] pass_mask;                    // MOD perf: which of the 4 pixels are drawn</span>
+<span class="add">+  reg [2:0] tix;                          // MOD perf: texel loop index 0..4</span>
+<span class="ctx">   // 4-pixel Z, Color buffer</span>
+<span class="ctx">   reg [7:0] db_texel;									// use for reading from RAM</span>
+<span class="ctx">   reg [3:0] texel [3:0];							// Q4.0</span>
+<span class="hunk">@@ -1629,8 +1646,8 @@ module vsfs (</span>
+<span class="ctx"> 							vsfs_stop_txn &lt;= 0;</span>
+<span class="ctx"> 							vsfs_start_read &lt;= 1;</span>
+<span class="ctx"> 							//</span>
+<span class="del">-							vsfs_addr &lt;= (has_tex)? 24&#x27;d153600 + {8&#x27;b0,tri_idx_addr_tex} :</span>
+<span class="del">-																			24&#x27;d153600 + {8&#x27;b0,tri_idx_addr};</span>
+<span class="add">+							vsfs_addr &lt;= (has_tex)? 24&#x27;d153600 + {7&#x27;b0,tri_idx_addr_tex} :</span>
+<span class="add">+																			24&#x27;d153600 + {7&#x27;b0,tri_idx_addr};</span>
+<span class="ctx"> 							numread &lt;= 0;</span>
+<span class="ctx"> 							read_delay &lt;= 0;</span>
+<span class="ctx"> 							fsm_state &lt;= 32;</span>
+<span class="hunk">@@ -2023,17 +2040,18 @@ module vsfs (</span>
+<span class="ctx"> 							// else begin</span>
+<span class="ctx"> 							// 	shade_color[2:1] &lt;= ~dot_result[7:6];						// 11.xxx -&gt; -0.xxx</span>
+<span class="ctx"> 							// end</span>
+<span class="del">-							shade_color &lt;= 4&#x27;b0000;</span>
+<span class="add">+							shade_color &lt;= has_pal ? 4&#x27;h1 : 4&#x27;b0000;    // MOD palette: back face = darkest lit level</span>
+<span class="ctx"> 						end</span>
+<span class="ctx"> 						else begin</span>
+<span class="ctx"> 							// dot x tri_color</span>
+<span class="ctx"> 							if (dot_result[8:5] == 4&#x27;b1000) begin 			// 01.000 -&gt; 1</span>
+<span class="ctx"> 								//shade_color &lt;= 4&#x27;b0110;</span>
+<span class="del">-								shade_color &lt;= {tri_color,2&#x27;b11};</span>
+<span class="add">+								shade_color &lt;= has_pal ? 4&#x27;hF : {tri_color,2&#x27;b11};    // MOD palette</span>
+<span class="ctx"> 							end</span>
+<span class="ctx"> 							else begin</span>
+<span class="ctx"> 								//shade_color &lt;= {1&#x27;b0,dot_result[7:6],1&#x27;b0};							// 0.000 - 0.111</span>
+<span class="del">-								shade_color &lt;= {tri_color,dot_result[7:6]};</span>
+<span class="add">+								// MOD palette: 16 levels, index 0 is kept for the background</span>
+<span class="add">+								shade_color &lt;= has_pal ? ((dot_result[7:4] == 0) ? 4&#x27;h1 : dot_result[7:4]) : {tri_color,dot_result[7:6]};</span>
+<span class="ctx"> 							end</span>
+<span class="ctx"> 						end</span>
+<span class="ctx"> 						fsm_state &lt;= 74;</span>
+<span class="hunk">@@ -2696,8 +2714,12 @@ module vsfs (</span>
+<span class="ctx"> 				// - for x in bbox (x &lt; bboxMax_X)</span>
+<span class="ctx"> 				//	- READ x4 Z (23 clk)</span>
+<span class="ctx"> 				116: begin</span>
+<span class="add">+					grp_dirty &lt;= 0;</span>
+<span class="add">+					pass_mask &lt;= 0;</span>
+<span class="ctx"> 					if (pixel_x &gt; bboxMax_X[9:0]) begin</span>
+<span class="ctx"> 						fsm_state &lt;= 255;</span>
+<span class="add">+					end else if (grp_outside) begin</span>
+<span class="add">+						fsm_state &lt;= 130;                // MOD perf: skip the whole group</span>
+<span class="ctx"> 					end else begin</span>
+<span class="ctx"> 						if (ram_notbusy) begin</span>
+<span class="ctx"> 							vsfs_stop_txn &lt;= 0;</span>
+<span class="hunk">@@ -2730,7 +2752,7 @@ module vsfs (</span>
+<span class="ctx">           if(numread == 7)begin</span>
+<span class="ctx">             numread &lt;= 0;</span>
+<span class="ctx">             vsfs_stop_txn &lt;= 1;</span>
+<span class="del">-            fsm_state &lt;= 119;</span>
+<span class="add">+            fsm_state &lt;= 131;           // MOD perf: test before reading color/texels</span>
+<span class="ctx">           end</span>
+<span class="ctx"> 				end</span>
+<span class="ctx"> 				//	- READ x4 B (19 clk)</span>
+<span class="hunk">@@ -2765,13 +2787,7 @@ module vsfs (</span>
+<span class="ctx">             numread &lt;= 0;</span>
+<span class="ctx">             vsfs_stop_txn &lt;= 1;</span>
+<span class="ctx"> </span>
+<span class="del">-            if(has_tex)begin</span>
+<span class="del">-            	// read texel x4</span>
+<span class="del">-            	fsm_state &lt;= 211;</span>
+<span class="del">-            end else begin</span>
+<span class="del">-            	// skip read texel</span>
+<span class="del">-            	fsm_state &lt;= 122;</span>
+<span class="del">-            end</span>
+<span class="add">+            fsm_state &lt;= 179;           // MOD perf: merge new colors (states 122-125, 211-223 are no longer used)</span>
+<span class="ctx">           end</span>
+<span class="ctx"> 				end</span>
+<span class="ctx"> </span>
+<span class="hunk">@@ -2949,6 +2965,7 @@ module vsfs (</span>
+<span class="ctx"> 														((has_tex)? texel[0] : shade_color) : C_buffer[0]; </span>
+<span class="ctx"> 						Z_buffer[0] &lt;= ((pixel_z[15:8] &lt; Z_buffer[0]) &amp;&amp; (pixel_z[21:16] == 0))? </span>
+<span class="ctx"> 														pixel_z[15:8] : Z_buffer[0]; </span>
+<span class="add">+						if ((pixel_z[15:8] &lt; Z_buffer[0]) &amp;&amp; (pixel_z[21:16] == 0)) grp_dirty &lt;= 1;   // MOD perf</span>
+<span class="ctx"> 					end </span>
+<span class="ctx"> 					e0 &lt;= e0 + (y_screen_v1 - y_screen_v0);</span>
+<span class="ctx"> 					e1 &lt;= e1 + (y_screen_v2 - y_screen_v1);</span>
+<span class="hunk">@@ -2963,6 +2980,7 @@ module vsfs (</span>
+<span class="ctx"> 														((has_tex)? texel[1] : shade_color ) : C_buffer[1]; </span>
+<span class="ctx"> 						Z_buffer[1] &lt;= ((pixel_z[15:8] &lt; Z_buffer[1]) &amp;&amp; (pixel_z[21:16] == 0))? </span>
+<span class="ctx"> 														pixel_z[15:8] : Z_buffer[1]; </span>
+<span class="add">+						if ((pixel_z[15:8] &lt; Z_buffer[1]) &amp;&amp; (pixel_z[21:16] == 0)) grp_dirty &lt;= 1;   // MOD perf</span>
+<span class="ctx"> 					end </span>
+<span class="ctx"> 					e0 &lt;= e0 + (y_screen_v1 - y_screen_v0);</span>
+<span class="ctx"> 					e1 &lt;= e1 + (y_screen_v2 - y_screen_v1);</span>
+<span class="hunk">@@ -2977,6 +2995,7 @@ module vsfs (</span>
+<span class="ctx"> 														((has_tex)? texel[2] : shade_color ) : C_buffer[2]; </span>
+<span class="ctx"> 						Z_buffer[2] &lt;= ((pixel_z[15:8] &lt; Z_buffer[2]) &amp;&amp; (pixel_z[21:16] == 0))? </span>
+<span class="ctx"> 														pixel_z[15:8] : Z_buffer[2]; </span>
+<span class="add">+						if ((pixel_z[15:8] &lt; Z_buffer[2]) &amp;&amp; (pixel_z[21:16] == 0)) grp_dirty &lt;= 1;   // MOD perf</span>
+<span class="ctx"> 					end </span>
+<span class="ctx"> 					e0 &lt;= e0 + (y_screen_v1 - y_screen_v0);</span>
+<span class="ctx"> 					e1 &lt;= e1 + (y_screen_v2 - y_screen_v1);</span>
+<span class="hunk">@@ -2991,6 +3010,7 @@ module vsfs (</span>
+<span class="ctx"> 														((has_tex)? texel[3] : shade_color ) : C_buffer[3]; </span>
+<span class="ctx"> 						Z_buffer[3] &lt;= ((pixel_z[15:8] &lt; Z_buffer[3]) &amp;&amp; (pixel_z[21:16] == 0))? </span>
+<span class="ctx"> 														pixel_z[15:8] : Z_buffer[3]; </span>
+<span class="add">+						if ((pixel_z[15:8] &lt; Z_buffer[3]) &amp;&amp; (pixel_z[21:16] == 0)) grp_dirty &lt;= 1;   // MOD perf</span>
+<span class="ctx"> 					end </span>
+<span class="ctx"> 					e0 &lt;= e0 + (y_screen_v1 - y_screen_v0);</span>
+<span class="ctx"> 					e1 &lt;= e1 + (y_screen_v2 - y_screen_v1);</span>
+<span class="hunk">@@ -2999,7 +3019,9 @@ module vsfs (</span>
+<span class="ctx"> 				end</span>
+<span class="ctx"> 				// - WRITE x4 Z (16 clk) </span>
+<span class="ctx"> 				126: begin</span>
+<span class="del">-					if (ram_notbusy) begin</span>
+<span class="add">+					if (!grp_dirty) begin</span>
+<span class="add">+						fsm_state &lt;= 254;                // MOD perf: nothing changed, no write back</span>
+<span class="add">+					end else if (ram_notbusy) begin</span>
+<span class="ctx"> 						vsfs_stop_txn &lt;= 0;</span>
+<span class="ctx"> 						vsfs_start_write &lt;= 1;</span>
+<span class="ctx"> 						// y*320 + x + z_start</span>
+<span class="hunk">@@ -3049,6 +3071,133 @@ module vsfs (</span>
+<span class="ctx"> </span>
+<span class="ctx"> </span>
+<span class="ctx"> </span>
+<span class="add">+				// MOD perf: reordered pipeline. Test first (inside + Z), then fetch only what is needed:</span>
+<span class="add">+				//   no pixel passes  -&gt; no color read, no texels, no writes</span>
+<span class="add">+				//   all 4 pass       -&gt; no color read (all 4 colors are new)</span>
+<span class="add">+				//   texels           -&gt; only for pixels that pass</span>
+<span class="add">+				131: begin</span>
+<span class="add">+					if ((e0 &gt;= 0) &amp;&amp; (e1 &gt;= 0) &amp;&amp; (e2 &gt;= 0) &amp;&amp; (pixel_z[15:8] &lt; Z_buffer[0]) &amp;&amp; (pixel_z[21:16] == 0)) begin</span>
+<span class="add">+						Z_buffer[0] &lt;= pixel_z[15:8];</span>
+<span class="add">+						pass_mask[0] &lt;= 1;</span>
+<span class="add">+						grp_dirty &lt;= 1;</span>
+<span class="add">+					end</span>
+<span class="add">+					e0 &lt;= e0 + de0;</span>
+<span class="add">+					e1 &lt;= e1 + de1;</span>
+<span class="add">+					e2 &lt;= e2 + de2;</span>
+<span class="add">+					pixel_z &lt;= pixel_z + z_bar_dx;</span>
+<span class="add">+					fsm_state &lt;= 132;</span>
+<span class="add">+				end</span>
+<span class="add">+				132: begin</span>
+<span class="add">+					if ((e0 &gt;= 0) &amp;&amp; (e1 &gt;= 0) &amp;&amp; (e2 &gt;= 0) &amp;&amp; (pixel_z[15:8] &lt; Z_buffer[1]) &amp;&amp; (pixel_z[21:16] == 0)) begin</span>
+<span class="add">+						Z_buffer[1] &lt;= pixel_z[15:8];</span>
+<span class="add">+						pass_mask[1] &lt;= 1;</span>
+<span class="add">+						grp_dirty &lt;= 1;</span>
+<span class="add">+					end</span>
+<span class="add">+					e0 &lt;= e0 + de0;</span>
+<span class="add">+					e1 &lt;= e1 + de1;</span>
+<span class="add">+					e2 &lt;= e2 + de2;</span>
+<span class="add">+					pixel_z &lt;= pixel_z + z_bar_dx;</span>
+<span class="add">+					fsm_state &lt;= 133;</span>
+<span class="add">+				end</span>
+<span class="add">+				133: begin</span>
+<span class="add">+					if ((e0 &gt;= 0) &amp;&amp; (e1 &gt;= 0) &amp;&amp; (e2 &gt;= 0) &amp;&amp; (pixel_z[15:8] &lt; Z_buffer[2]) &amp;&amp; (pixel_z[21:16] == 0)) begin</span>
+<span class="add">+						Z_buffer[2] &lt;= pixel_z[15:8];</span>
+<span class="add">+						pass_mask[2] &lt;= 1;</span>
+<span class="add">+						grp_dirty &lt;= 1;</span>
+<span class="add">+					end</span>
+<span class="add">+					e0 &lt;= e0 + de0;</span>
+<span class="add">+					e1 &lt;= e1 + de1;</span>
+<span class="add">+					e2 &lt;= e2 + de2;</span>
+<span class="add">+					pixel_z &lt;= pixel_z + z_bar_dx;</span>
+<span class="add">+					fsm_state &lt;= 134;</span>
+<span class="add">+				end</span>
+<span class="add">+				134: begin</span>
+<span class="add">+					if ((e0 &gt;= 0) &amp;&amp; (e1 &gt;= 0) &amp;&amp; (e2 &gt;= 0) &amp;&amp; (pixel_z[15:8] &lt; Z_buffer[3]) &amp;&amp; (pixel_z[21:16] == 0)) begin</span>
+<span class="add">+						Z_buffer[3] &lt;= pixel_z[15:8];</span>
+<span class="add">+						pass_mask[3] &lt;= 1;</span>
+<span class="add">+						grp_dirty &lt;= 1;</span>
+<span class="add">+					end</span>
+<span class="add">+					e0 &lt;= e0 + de0;</span>
+<span class="add">+					e1 &lt;= e1 + de1;</span>
+<span class="add">+					e2 &lt;= e2 + de2;</span>
+<span class="add">+					pixel_z &lt;= pixel_z + z_bar_dx;</span>
+<span class="add">+					fsm_state &lt;= 135;</span>
+<span class="add">+				end</span>
+<span class="add">+				135: begin</span>
+<span class="add">+					if (pass_mask == 0) begin</span>
+<span class="add">+						if (has_tex) begin                         // the texel loop would have stepped u/v 4 times</span>
+<span class="add">+							pixel_u &lt;= pixel_u + (u_bar_dx &lt;&lt;&lt; 2);</span>
+<span class="add">+							pixel_v &lt;= pixel_v + (v_bar_dx &lt;&lt;&lt; 2);</span>
+<span class="add">+						end</span>
+<span class="add">+						fsm_state &lt;= 254;</span>
+<span class="add">+					end</span>
+<span class="add">+					else if (has_tex) begin tix &lt;= 0; fsm_state &lt;= 136; end</span>
+<span class="add">+					else fsm_state &lt;= 150;</span>
+<span class="add">+				end</span>
+<span class="add">+				// texel loop: pixel tix, same u/v stepping as the original 4 unrolled reads</span>
+<span class="add">+				136: begin</span>
+<span class="add">+					vsfs_stop_txn &lt;= 0;</span>
+<span class="add">+					if (tix == 4) fsm_state &lt;= 150;</span>
+<span class="add">+					else if (!pass_mask[tix[1:0]]) begin</span>
+<span class="add">+						pixel_u &lt;= pixel_u + u_bar_dx;           // not drawn: step u/v, no read</span>
+<span class="add">+						pixel_v &lt;= pixel_v + v_bar_dx;</span>
+<span class="add">+						tix &lt;= tix + 1;</span>
+<span class="add">+					end else if (ram_notbusy) begin</span>
+<span class="add">+						vsfs_start_read &lt;= 1;</span>
+<span class="add">+						vsfs_addr &lt;= {9&#x27;b0,pixel_v[19:12],7&#x27;b0} + {17&#x27;b0,pixel_u[19:13]} + 153600;</span>
+<span class="add">+						pixel_u8 &lt;= pixel_u[12];</span>
+<span class="add">+						pixel_u &lt;= pixel_u + u_bar_dx;</span>
+<span class="add">+						pixel_v &lt;= pixel_v + v_bar_dx;</span>
+<span class="add">+						read_delay &lt;= 0;</span>
+<span class="add">+						fsm_state &lt;= 137;</span>
+<span class="add">+					end</span>
+<span class="add">+				end</span>
+<span class="add">+				137: begin</span>
+<span class="add">+					vsfs_start_read &lt;= 0;</span>
+<span class="add">+					if (read_delay == 16) begin</span>
+<span class="add">+						read_delay &lt;= 0;</span>
+<span class="add">+						db_texel[7:4] &lt;= spi_data;</span>
+<span class="add">+						fsm_state &lt;= 138;</span>
+<span class="add">+					end else read_delay &lt;= read_delay + 1;</span>
+<span class="add">+				end</span>
+<span class="add">+				138: begin</span>
+<span class="add">+					db_texel[3:0] &lt;= spi_data;</span>
+<span class="add">+					vsfs_stop_txn &lt;= 1;</span>
+<span class="add">+					fsm_state &lt;= 139;</span>
+<span class="add">+				end</span>
+<span class="add">+				139: begin</span>
+<span class="add">+					texel[tix[1:0]] &lt;= (pixel_u8 == 1)? db_texel[7:4] : db_texel[3:0];</span>
+<span class="add">+					vsfs_stop_txn &lt;= 0;</span>
+<span class="add">+					tix &lt;= tix + 1;</span>
+<span class="add">+					fsm_state &lt;= 136;</span>
+<span class="add">+				end</span>
+<span class="add">+				// color: read the old 4 colors only when some pixels keep their old color</span>
+<span class="add">+				150: begin</span>
+<span class="add">+					vsfs_stop_txn &lt;= 0;</span>
+<span class="add">+					if (pass_mask == 4&#x27;hF) fsm_state &lt;= 179;</span>
+<span class="add">+					else if (ram_notbusy) fsm_state &lt;= 119;</span>
+<span class="add">+				end</span>
+<span class="add">+				179: begin</span>
+<span class="add">+					vsfs_stop_txn &lt;= 0;</span>
+<span class="add">+					if (pass_mask[0]) C_buffer[0] &lt;= has_tex ? texel[0] : shade_color;</span>
+<span class="add">+					if (pass_mask[1]) C_buffer[1] &lt;= has_tex ? texel[1] : shade_color;</span>
+<span class="add">+					if (pass_mask[2]) C_buffer[2] &lt;= has_tex ? texel[2] : shade_color;</span>
+<span class="add">+					if (pass_mask[3]) C_buffer[3] &lt;= has_tex ? texel[3] : shade_color;</span>
+<span class="add">+					fsm_state &lt;= 126;</span>
+<span class="add">+				end</span>
+<span class="add">+				// MOD perf: a rejected group = 4 pixel steps in one clock, no memory traffic</span>
+<span class="add">+				130: begin</span>
+<span class="add">+					e0 &lt;= e0 + (de0 &lt;&lt;&lt; 2);</span>
+<span class="add">+					e1 &lt;= e1 + (de1 &lt;&lt;&lt; 2);</span>
+<span class="add">+					e2 &lt;= e2 + (de2 &lt;&lt;&lt; 2);</span>
+<span class="add">+					pixel_z &lt;= pixel_z + (z_bar_dx &lt;&lt;&lt; 2);</span>
+<span class="add">+					if (has_tex) begin</span>
+<span class="add">+						pixel_u &lt;= pixel_u + (u_bar_dx &lt;&lt;&lt; 2);</span>
+<span class="add">+						pixel_v &lt;= pixel_v + (v_bar_dx &lt;&lt;&lt; 2);</span>
+<span class="add">+					end</span>
+<span class="add">+					pixel_x &lt;= pixel_x + 4;</span>
+<span class="add">+					fsm_state &lt;= 116;</span>
+<span class="add">+				end</span>
+<span class="ctx"> 				// - last line for pixel x</span>
+<span class="ctx"> 				254: begin</span>
+<span class="ctx"> 					vsfs_stop_txn &lt;= 0;</span></code></pre></details>
+<details><summary>新文件 src/fastmpy.v（优化 4）</summary><pre class="code" data-lang="verilog"><button class="copy">复制</button><code>// fastmpy.v  (MOD perf)
+// Drop-in replacement for slowmpy (same ports, same o_busy/o_done handshake, same exact
+// signed product), but it consumes K bits of i_b per clock instead of 1.
+//   slowmpy: NA + 2 clocks          (22-bit: 24 clocks)
+//   fastmpy: ceil(NA/K) + 2 clocks  (22-bit, K=4: 8 clocks)
+// Area: one (NA+NB) x (K+1) bit multiply-add per clock instead of a 1-bit add.
+//
+// Math: b (signed, NA bits) is sign-extended to NSTEPS*K bits and split into K-bit chunks.
+//   a*b = sum_{j&lt;last} a * unsigned(chunk_j) * 2^(jK)  +  a * signed(chunk_last) * 2^(last*K)
+// a is shifted left by K every clock, so each step only needs a small multiply.
+module fastmpy #(
+    parameter LGNA = 5,
+    parameter [LGNA:0] NA = 20,
+    parameter K = 4,                       // bits of b per clock
+    localparam NB = NA,
+    localparam NSTEPS = (NA + K - 1) / K
+) (
+    input  wire i_clk, i_reset,            // i_reset is active low, like slowmpy here
+    input  wire i_stb,
+    input  wire signed [NA-1:0] i_a,
+    input  wire signed [NB-1:0] i_b,
+    input  wire i_aux,
+    output reg  o_busy, o_done,
+    output reg  signed [NA+NB-1:0] o_p,
+    output reg  o_aux
+);
+    reg [LGNA-1:0] count;
+    reg signed [NA+NB-1:0] acc;            // running sum
+    reg signed [NA+NB-1:0] a_sh;           // a &lt;&lt; (j*K)
+    reg [NSTEPS*K-1:0] b_rem;              // remaining chunks of b, low chunk first
+    reg aux, almost_done;
+
+    wire last = (count == 0);
+    // low chunk of b: unsigned, except the top chunk which carries the sign
+    wire signed [K:0] chunk = last ? {b_rem[K-1], b_rem[K-1:0]} : {1&#x27;b0, b_rem[K-1:0]};
+    wire signed [NA+NB+K:0] term = a_sh * chunk;
+
+    always @(posedge i_clk)
+        almost_done &lt;= i_reset &amp;&amp; o_busy &amp;&amp; last;
+
+    always @(posedge i_clk) begin
+        if (!i_reset) begin
+            aux &lt;= 0; o_done &lt;= 0; o_busy &lt;= 0;
+        end else if (!o_busy) begin
+            o_done &lt;= 0;
+            o_busy &lt;= i_stb;
+            aux &lt;= i_aux;
+        end else if (almost_done) begin
+            o_done &lt;= 1;
+            o_busy &lt;= 0;
+        end else begin
+            o_done &lt;= 0;
+        end
+    end
+
+    always @(posedge i_clk) begin
+        if (!o_busy) begin
+            count &lt;= NSTEPS[LGNA-1:0] - 1;
+            acc   &lt;= 0;
+            a_sh  &lt;= {{NB{i_a[NA-1]}}, i_a};                       // sign-extend a
+            b_rem &lt;= {{(NSTEPS*K-NB){i_b[NB-1]}}, i_b};            // sign-extend b
+        end else if (!almost_done) begin
+            acc   &lt;= acc + term[NA+NB-1:0];
+            a_sh  &lt;= a_sh &lt;&lt;&lt; K;
+            b_rem &lt;= b_rem &gt;&gt; K;
+            count &lt;= count - 1;
+        end
+    end
+
+    always @(posedge i_clk)
+        if (almost_done) begin
+            o_p   &lt;= acc;
+            o_aux &lt;= aux;
+        end
+endmodule</code></pre></details>
+<details><summary>新文件 src/fastdiv.v 相对 div.v 的改动（优化 5）</summary><pre class="code diffcode"><code><span class="hunk">@@ -1,9 +1,10 @@</span>
+<span class="add">+// fastdiv.v (MOD perf): div.v with two iterations per clock (radix-4). Same ports, bit-exact results.</span>
+<span class="ctx"> // Project F Library - Division: Signed Fixed-Point with Gaussian Rounding</span>
+<span class="ctx"> // (C)2023 Will Green, Open source hardware released under the MIT License</span>
+<span class="ctx"> // Learn more at https://projectf.io/verilog-lib/</span>
+<span class="ctx"> //`timescale 1ns / 1ps</span>
+<span class="ctx"> </span>
+<span class="del">-module div #(</span>
+<span class="add">+module fastdiv #(</span>
+<span class="ctx">     parameter WIDTH=32,  // width of numbers in bits (integer and fractional)</span>
+<span class="ctx">     parameter FBITS=16   // fractional bits within WIDTH</span>
+<span class="ctx">     ) (</span>
+<span class="hunk">@@ -48,6 +49,19 @@</span>
+<span class="ctx">         end</span>
+<span class="ctx">     end</span>
+<span class="ctx"> </span>
+<span class="add">+    // MOD perf: a second iteration in the same clock (radix-4). Same step, applied to the result</span>
+<span class="add">+    // of the first one, so two iterations of the original algorithm finish per clock.</span>
+<span class="add">+    reg [WIDTHU:0] acc_next2, acc_tmp2;</span>
+<span class="add">+    reg [WIDTHU-1:0] quo_next2;</span>
+<span class="add">+    always @(*) begin</span>
+<span class="add">+        if (acc_next &gt;= {1&#x27;b0, bu}) begin</span>
+<span class="add">+            acc_tmp2 = acc_next - bu;</span>
+<span class="add">+            {acc_next2, quo_next2} = {acc_tmp2[WIDTHU-1:0], quo_next, 1&#x27;b1};</span>
+<span class="add">+        end else begin</span>
+<span class="add">+            {acc_next2, quo_next2} = {acc_next, quo_next} &lt;&lt; 1;</span>
+<span class="add">+        end</span>
+<span class="add">+    end</span>
+<span class="add">+</span>
+<span class="ctx">     // calculation state machine</span>
+<span class="ctx">     reg [2:0] state;</span>
+<span class="ctx">     localparam IDLE = 0;</span>
+<span class="hunk">@@ -72,11 +86,19 @@</span>
+<span class="ctx">                     busy &lt;= 0;</span>
+<span class="ctx">                     done &lt;= 1;</span>
+<span class="ctx">                     ovf &lt;= 1;</span>
+<span class="del">-                end else begin</span>
+<span class="add">+                end else if (i == WIDTHU-2 || i == WIDTHU-1 || i == ITER-1) begin</span>
+<span class="add">+                    // MOD perf: single step next to the overflow check and at the very end,</span>
+<span class="add">+                    // so every check sees exactly the same values as the original divider</span>
+<span class="ctx">                     if (i == ITER-1) state &lt;= ROUND;  // calculation complete after next iteration</span>
+<span class="ctx">                     i &lt;= i + 1;</span>
+<span class="ctx">                     acc &lt;= acc_next;</span>
+<span class="ctx">                     quo &lt;= quo_next;</span>
+<span class="add">+                end else begin</span>
+<span class="add">+                    // MOD perf: two iterations this clock</span>
+<span class="add">+                    if (i == ITER-2) state &lt;= ROUND;</span>
+<span class="add">+                    i &lt;= i + 2;</span>
+<span class="add">+                    acc &lt;= acc_next2;</span>
+<span class="add">+                    quo &lt;= quo_next2;</span>
+<span class="ctx">                 end</span>
+<span class="ctx">             end</span>
+<span class="ctx">             ROUND: begin  // Gaussian rounding</span></code></pre></details>
+
+<h3 id="limits">为什么不能更精细（分辨率）</h3>
+<p>GPU 和内存之间只有 4 根数据线，每个时钟周期传 4 bit。显示一行要读 320 个像素，同时还要把后缓冲的这一行清零，这就用掉了一行 800 个周期里的约 640 个。画三角形主要靠屏幕下半部分和消隐那段时间。分辨率翻倍到 640×480，光显示就把带宽吃光了。板上的第二颗内存和第一颗共用同样的 4 根数据线，帮不上忙。根本限制是 Tiny Tapeout 只给每个设计 8 根 IO 引脚。</p>
+
+
+<h2 id="how">10. GPU 是怎么工作的</h2>
+<p>TinyGPU v2 是一条<b>固定功能</b>的 3D 渲染管线：步骤全部写死在硬件状态机里，没有可编程的着色器。它和现代 GPU 的思路一样，只是把每个阶段都缩到了最小。</p>
+
+<svg viewBox="0 0 760 430" role="img" aria-label="TinyGPU v2 每帧的流程" class="dia">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fillaxis"/></marker></defs>
+<text x="24" y="30" class="t-title">一帧 = 显示与清屏（project.v）+ 逐个三角形渲染（vsfs.v），两者抢同一条 4 bit 总线</text>
+<rect x="24" y="56" width="712" height="64" rx="8" class="box"/>
+<text x="40" y="80" class="t-name">project.v：显示与调度</text>
+<text x="40" y="100" class="t-sub">每行前 320 个周期读前缓冲送 VGA；交换后的第一帧逐行清后缓冲，再整块清深度缓冲（153600 个周期）；</text>
+<text x="40" y="114" class="t-sub">其余时间（每行的消隐段、第 240 行以后）用 ram_notbusy 把总线让给 vsfs。</text>
+<path d="M380 120 V146" class="line" marker-end="url(#ar2)"/>
+<text x="390" y="138" class="t-small">start_vsfs</text>
+<rect x="24" y="150" width="160" height="96" rx="8" class="box"/>
+<text x="104" y="174" class="t-name" text-anchor="middle">1 取三角形</text>
+<text x="104" y="194" class="t-sub" text-anchor="middle">从内存读 22/28 字节</text>
+<text x="104" y="210" class="t-sub" text-anchor="middle">3 个顶点 Q8.8</text>
+<text x="104" y="226" class="t-sub" text-anchor="middle">法线 + 颜色 (+UV)</text>
+<rect x="208" y="150" width="160" height="96" rx="8" class="box"/>
+<text x="288" y="174" class="t-name" text-anchor="middle">2 顶点阶段</text>
+<text x="288" y="194" class="t-sub" text-anchor="middle">背面剔除</text>
+<text x="288" y="210" class="t-sub" text-anchor="middle">MVP 矩阵 × 顶点、÷w</text>
+<text x="288" y="226" class="t-sub" text-anchor="middle">光照 dot(光, 法线)</text>
+<rect x="392" y="150" width="160" height="96" rx="8" class="box"/>
+<text x="472" y="174" class="t-name" text-anchor="middle">3–4 三角形设置</text>
+<text x="472" y="194" class="t-sub" text-anchor="middle">包围盒</text>
+<text x="472" y="210" class="t-sub" text-anchor="middle">边函数初值</text>
+<text x="472" y="226" class="t-sub" text-anchor="middle">z、u、v 的梯度</text>
+<rect x="576" y="150" width="160" height="96" rx="8" class="box accent"/>
+<text x="656" y="174" class="t-name" text-anchor="middle">5 光栅化</text>
+<text x="656" y="194" class="t-sub" text-anchor="middle">包围盒内每 4 像素一组</text>
+<text x="656" y="210" class="t-sub" text-anchor="middle">边函数 ≥ 0 → 在里面</text>
+<text x="656" y="226" class="t-sub" text-anchor="middle">深度测试 → 写回</text>
+<path d="M184 198 H200" class="line" marker-end="url(#ar2)"/>
+<path d="M368 198 H384" class="line" marker-end="url(#ar2)"/>
+<path d="M552 198 H568" class="line" marker-end="url(#ar2)"/>
+<path d="M656 246 V276 H104 V254" class="line" marker-end="url(#ar2)"/>
+<text x="380" y="270" class="t-small" text-anchor="middle">下一个三角形；全部画完 → do_swap 交换前后缓冲</text>
+<rect x="24" y="300" width="712" height="104" rx="8" class="box"/>
+<text x="40" y="324" class="t-name">PSRAM 8 MB（唯一的显存，4 bit 总线，每周期 4 bit）</text>
+<text x="40" y="346" class="t-mono">0       前缓冲 320×240×4 bit   38400 后缓冲   76800 深度 Z（8 bit/像素）</text>
+<text x="40" y="366" class="t-mono">153600  纹理 32 KB（若有）+ 三角形</text>
+<text x="40" y="390" class="t-sub">GPU 内部几乎没有存储：一组 4 个像素的 Z 和颜色、当前三角形的参数，大约几百个触发器。</text>
+</svg>
+
+<h3>每个阶段在做什么</h3>
+<table>
+<tr><th>阶段</th><th>代码位置</th><th>做什么</th><th>对应的知识</th></tr>
+<tr><td>取三角形</td><td><code>vsfs.v</code> 状态 31–34</td><td>从内存读一个三角形的记录（22 字节；带纹理时 28 字节）</td><td>数据布局、大小端</td></tr>
+<tr><td>背面剔除</td><td>2.1</td><td>视线方向 · 法线 &lt; 0 的面看不见，直接丢掉</td><td>点积</td></tr>
+<tr><td>变换</td><td>2.2</td><td>MVP 矩阵乘顶点（<code>dot4</code> 模块），再除以 w 得到屏幕坐标</td><td>齐次坐标、透视投影</td></tr>
+<tr><td>光照</td><td>2.3</td><td>光照方向 · 法线 → 亮度（平面着色，每个三角形一个亮度）</td><td>Lambert 漫反射</td></tr>
+<tr><td>三角形设置</td><td>3–4</td><td>包围盒；三条边函数的初值和增量；z、u、v 在屏幕上的梯度（要用除法求面积倒数）</td><td>重心坐标、边函数</td></tr>
+<tr><td>光栅化</td><td>5（状态 115–139、254、255）</td><td>逐行、每次 4 个像素：边函数全 ≥ 0 就在三角形内；和深度缓冲比较；通过的写颜色（或纹素）和新深度</td><td>深度缓冲、仿射纹理映射</td></tr>
+</table>
+<h3>几个关键设计</h3>
+<ul>
+<li><b>边函数（edge function）</b>：对边 AB，<code>E(x,y) = (x−Ax)(By−Ay) − (y−Ay)(Bx−Ax)</code>。点在三条边的同一侧就在三角形里。它对 x 是线性的，往右走一个像素只需要加一个常数，所以硬件里只要一个加法器。这是 Pineda 1988 年提出的方法，现代 GPU 仍然在用。</li>
+<li><b>定点数</b>：顶点是 Q8.8（数值乘 256 存成整数），深度是 Q6.16，法线是 Q2.8。硬件里没有浮点单元，代码里那些 <code>[15:8]</code>、<code>&gt;&gt;</code> 都是在不同的定点格式之间转换。</li>
+<li><b>双缓冲</b>：一块显示、一块画，画完交换（<code>do_swap</code>），这样画面不会撕裂。代价是交换后的第一帧要清空新的后缓冲和深度缓冲。</li>
+<li><b>总线分时</b>：GPU 只有一条 4 bit 宽的内存总线，显示和渲染必须轮流用。<code>ram_notbusy</code> 规定渲染什么时候能用总线，<code>SLOWEST_STATE</code> 预留了一组像素读写最长需要的时间，保证不会和显示撞车。</li>
+<li><b>乘除法共用一个单元</b>：整个渲染器只有一个乘法器和两个除法器，所有计算排队使用。这样省面积，但很慢，这也是后面优化的重点。</li>
+</ul>
+
+<h2 id="perf">11. 性能优化</h2>
+<p>目标：在 Tiny Tapeout 的真实限制内（同样的 8 根引脚、同一块 QSPI 转接板、25 MHz 时钟）让渲染更快。<b>每一项改动都要求渲染出的每一帧和改之前逐像素相同</b>：只加速，不改结果。</p>
+
+<h3 id="perf-measure">第一步：先测量，别猜</h3>
+<p>我最初以为瓶颈是那 4 根数据线的带宽。测量证明这个猜测是错的。仿真器里有两个测量工具：</p>
+<ol>
+<li><b>总线统计</b>（<code>TINYGPU_PROFILE=1</code>）：把每次内存访问按用途分类，统计占用的时钟周期。</li>
+<li><b>状态机统计</b>：用 Verilator 的 <code>--public-flat-rw</code> 从 C++ 读出 <code>vsfs</code> 内部的 <code>fsm_state</code>，每个周期记一次，再按阶段汇总。</li>
+</ol>
+<table>
+<tr><th>原版硬件，总线时间</th><th>茶壶</th><th>地球（纹理）</th></tr>
+<tr><td>显示读前缓冲</td><td>19.0%</td><td>18.9%</td></tr>
+<tr><td>深度读 + 写</td><td>13.5%</td><td>13.7%</td></tr>
+<tr><td>颜色读 + 写</td><td>10.9%</td><td>11.0%</td></tr>
+<tr><td>读纹素</td><td>—</td><td>24.7%</td></tr>
+<tr><td>清深度缓冲</td><td>6.1%</td><td>2.6%</td></tr>
+<tr><td><b>总线空闲</b></td><td><b>45%</b></td><td><b>26%</b></td></tr>
+</table>
+<p>总线有近一半时间空着，所以瓶颈不在带宽，而在<b>每次访问的固定开销</b>和<b>计算</b>：</p>
+<ul>
+<li>读一组 4 个像素的深度要 24 个周期，其中真正传数据的只有 8 个，其余是命令、地址和等待。</li>
+<li>包围盒里每一组像素都要先读深度、读颜色、读 4 个纹素，<b>之后</b>才判断这组像素在不在三角形里。三角形只占包围盒约一半，另一半全是白读。</li>
+<li>状态机统计显示，茶壶 47% 的时间花在顶点和三角形设置的计算上，主要是乘法器每个周期只算 1 位。</li>
+</ul>
+
+<h3 id="perf-opt">五项优化</h3>
+<table>
+<tr><th>#</th><th>优化</th><th>原理</th><th>代价</th></tr>
+<tr><td>1</td><td>整组剔除</td><td>访存前先算这组像素两端（第 0 个和第 3 个）的边函数。某条边在两端都 &lt; 0，整组就在三角形外，一个周期跳过，不访问内存</td><td>6 个加法器</td></tr>
+<tr><td>2</td><td>没变就不写</td><td>这组像素没有一个通过深度测试，就跳过深度和颜色的写回</td><td>1 个触发器</td></tr>
+<tr><td>3</td><td>重排流水线</td><td>先读深度、做测试，得到 4 位“哪些像素要画”的掩码；只给要画的像素读纹素；4 个都画时不用读旧颜色</td><td>几个状态</td></tr>
+<tr><td>4</td><td><code>fastmpy.v</code></td><td>乘法器每周期处理 4 位（原来 1 位）：22 位乘法从 24 个周期降到 8 个</td><td>一个 44×5 位的乘加器</td></tr>
+<tr><td>5</td><td><code>fastdiv.v</code></td><td>除法器每周期做 2 次迭代（radix-4），溢出检查附近退回单步，保证结果完全相同</td><td>多一个减法器</td></tr>
+</table>
+<p>乘法器和除法器都单独做了单元测试：乘法器 20064 次（含边界值），除法器两种位宽各 30000 次（含溢出、除以零），和原模块、精确值比对，0 个错误。</p>
+<table>
+<tr><th>真芯片上的帧率（前 12 帧，含启动）</th><th>茶壶 992 个三角形</th><th>地球 960 个三角形（纹理）</th><th>甜甜圈 2000 个三角形</th></tr>
+<tr><td>原版</td><td>9.47</td><td>4.14</td><td>4.83</td></tr>
+<tr><td>+ 整组剔除、没变就不写</td><td>11.25</td><td>6.92</td><td>5.76</td></tr>
+<tr><td>+ 重排流水线</td><td>11.25</td><td>7.91</td><td>5.76</td></tr>
+<tr><td>+ fastmpy</td><td>13.85</td><td>9.35</td><td>8.09</td></tr>
+<tr><td>+ fastdiv</td><td>13.85</td><td>9.35</td><td>9.35</td></tr>
+<tr><td><b>稳定运行（去掉启动）</b></td><td><b>15</b></td><td><b>10</b></td><td><b>10</b></td></tr>
+</table>
+<p>每一行都用 <code>-renders 12</code> 录下 12 帧，和原版逐像素比对，3 个模型共 36 帧全部相同。有几格没有变化，是因为<b>帧数按整数取齐</b>：GPU 只在一个 VGA 帧结束时交换缓冲，画一帧的时间会向上取整到整数个 VGA 帧（60 ÷ 4 = 15，60 ÷ 6 = 10）。省下的时间不够再少一整帧，就看不出来。</p>
+<div class="warn"><b>一个真实的 bug</b>：优化 3 第一次写完，茶壶和甜甜圈都对，地球 12 帧全错。原因是一组像素全部不画时，我直接跳过了读纹素的循环，而原版是在那个循环里推进纹理坐标 u、v 的。逐像素比对立刻抓住了它。这就是为什么每一步都要有“和原版完全一致”的检查。</div>
+
+<h3 id="perf-limit">能到 30 / 60 帧吗？和 NVIDIA 比呢？</h3>
+<ul>
+<li><b>30 帧</b>：要在 2 个 VGA 帧内画完一帧。第一个 VGA 帧大部分被清屏占掉，渲染只剩约 40 万个周期。按现在每个三角形的开销，大约 100–150 个三角形能做到（下面的游戏就是 30 帧左右）。上千个三角形还差 2–3 倍。</li>
+<li><b>60 帧</b>：要在 1 个 VGA 帧内画完，现在的“交换后先清屏”结构就做不到。可行的方向：
+    <ul>
+    <li>去掉清深度缓冲：相邻两帧交替使用深度值的上半段和下半段，比较方向也跟着反过来，省掉每帧 153600 个周期，代价是深度精度少 1 位。</li>
+    <li>让顶点计算和光栅化同时进行（流水线化）：当前三角形在光栅化的时候，下一个三角形的顶点就开始算。</li>
+    <li>更多面积换速度：比如单周期乘法器。不过这个设计已经占了 4×4 = 16 个格子，再加就超出常见的面积了。</li>
+    </ul></li>
+<li><b>和 NVIDIA 比</b>：这颗芯片大约 20 万个晶体管，显存带宽是 4 bit × 25 MHz ≈ 12.5 MB/s；一块 RTX 4090 有 763 亿个晶体管，带宽约 1 TB/s，差了约 8 万倍。差距在物理层面，靠改设计追不上。但现代 GPU 的<b>思想</b>，在这颗小芯片上都能看到雏形：先剔除再访存、隐藏访存延迟、用面积换并行。CUDA 那种“成千上万个线程跑同一段程序”（SIMT）的架构，可以看第 12 章列的开源项目。</li>
+</ul>
+
+<h3 id="game">跑一个游戏：CPU + GPU</h3>
+<p><code>./obj_dir/tinygpu_v2 -game</code> 运行 TinyGPU Dodge（代码在 <code>verilator_sim/game.h</code>）。它演示的是 CPU 和 GPU 的分工：</p>
+<ol>
+<li>C++ 扮演 CPU：读键盘，移动飞船和方块，判断碰撞。</li>
+<li>GPU 每画完一帧（检测到缓冲交换），CPU 就把整个场景（128 个三角形槽位）按 GPU 内存里的格式写进去：大端 16 位字，顶点 Q8.8，法线打包在 32 位里。</li>
+<li>游戏开机时，用 GPU 自己的手柄输入“按”几下来固定摄像机：俯角 24°、拉近 8 步。</li>
+</ol>
+<div class="warn"><b>两个限制</b>：① 在仿真里 CPU 可以直接改 GPU 的内存，不占总线时间；真硬件需要给 CPU 加一条访问内存的通道。② TinyGPU v2 只要有三角形跑出屏幕就会卡死（作者 README 里写了）。所以场景必须一直留在画面内，没用的槽位放成背对摄像机的小三角形，让它在剔除阶段就被丢掉。摄像机拉近到 11 步以上，就会先数值溢出、再卡死。</div>
+
+<h2 id="books">12. 推荐阅读与自学</h2>
+<p>按“先能动手、再补理论”的顺序排列。每一项后面写了它对应本教程的哪一部分。</p>
+<h3>3D 图形与渲染管线</h3>
+<table>
+<tr><th>资料</th><th>类型</th><th>读它是为了</th></tr>
+<tr><td><a href="https://github.com/ssloy/tinyrenderer">TinyRenderer</a>（Dmitry Sokolov）</td><td>免费课程，约 500 行 C++</td><td>用软件从零写一个光栅化器：边函数、深度缓冲、纹理、光照。先做完它，再看 <code>vsfs.v</code> 就能一一对上</td></tr>
+<tr><td><a href="https://fgiesen.wordpress.com/2011/07/09/a-trip-through-the-graphics-pipeline-2011-index/">A trip through the Graphics Pipeline 2011</a>（Fabian Giesen）</td><td>博客系列</td><td>真实 GPU 里每个阶段在硬件上怎么做：三角形设置、光栅化、深度测试、早期剔除。本教程第 11 章的优化都能在这里找到“大哥版”</td></tr>
+<tr><td><a href="https://www.scratchapixel.com/">Scratchapixel</a></td><td>免费网站</td><td>透视投影、重心坐标、光栅化的推导，讲得非常细</td></tr>
+<tr><td>Fundamentals of Computer Graphics（Marschner、Shirley）</td><td>教材</td><td>图形学入门教材：变换矩阵、投影、光栅化、着色</td></tr>
+<tr><td><a href="https://www.realtimerendering.com/">Real-Time Rendering</a>（Akenine-Möller、Haines、Hoffman 等，第 4 版）</td><td>参考书</td><td>实时渲染的百科全书，其中有讲 GPU 硬件架构的章节</td></tr>
+<tr><td>Juan Pineda, “A Parallel Algorithm for Polygon Rasterization”（SIGGRAPH 1988）</td><td>论文</td><td>边函数光栅化的原始论文，只有几页</td></tr>
+<tr><td>Floyd &amp; Steinberg, “An Adaptive Algorithm for Spatial Greyscale”（1976）</td><td>论文</td><td>调色板改造里用到的误差扩散抖动</td></tr>
+</table>
+<h3>数字电路与 Verilog</h3>
+<table>
+<tr><th>资料</th><th>类型</th><th>读它是为了</th></tr>
+<tr><td><a href="https://hdlbits.01xz.net/">HDLBits</a></td><td>在线练习题</td><td>Verilog 入门，写完立刻判对错。建议先做 100 题左右</td></tr>
+<tr><td>Digital Design and Computer Architecture（Harris &amp; Harris，RISC-V 版）</td><td>教材</td><td>从逻辑门到处理器，配套 SystemVerilog。最系统的入门书</td></tr>
+<tr><td>FPGA Prototyping by Verilog Examples（Pong P. Chu）</td><td>教材</td><td>VGA、UART 这类外设的写法。TinyGPU 作者在 README 里致谢了这本书</td></tr>
+<tr><td><a href="https://projectf.io/">Project F</a>（Will Green）</td><td>免费教程</td><td>FPGA 图形、Verilator + SDL 仿真；本教程的除法器就来自这里</td></tr>
+<tr><td><a href="https://zipcpu.com/">ZipCPU 博客</a>（Dan Gisselquist）</td><td>博客</td><td>形式验证、乘法器、总线设计；<code>slowmpy.v</code> 就来自这里</td></tr>
+<tr><td>Computer Arithmetic: Algorithms and Hardware Designs（Behrooz Parhami）</td><td>参考书</td><td>radix-4 乘除法、Booth 编码：第 11 章优化 4、5 背后的理论</td></tr>
+<tr><td><a href="https://www.verilator.org/guide/latest/">Verilator 手册</a></td><td>文档</td><td>仿真、<code>--public-flat-rw</code>、多线程这些选项</td></tr>
+</table>
+<h3>做芯片：Tiny Tapeout</h3>
+<table>
+<tr><th>资料</th><th>读它是为了</th></tr>
+<tr><td><a href="https://tinytapeout.com/">Tiny Tapeout</a></td><td>花几百美元把自己的 Verilog 做成真芯片；FAQ 和数字电路课程都免费</td></tr>
+<tr><td><a href="https://www.zerotoasiccourse.com/">Zero to ASIC Course</a>（Matt Venn）</td><td>从 Verilog 到版图的完整流程：综合、布局布线、时序</td></tr>
+<tr><td><a href="https://github.com/pongsagon/ttsky26a_TinyGPU_v3">TinyGPU v3</a></td><td>同一位作者的下一代：可编程像素着色器</td></tr>
+</table>
+<h3>往现代 GPU / CUDA 方向走</h3>
+<table>
+<tr><th>资料</th><th>读它是为了</th></tr>
+<tr><td><a href="https://github.com/adam-maj/tiny-gpu">tiny-gpu</a></td><td>最小的 SIMT 计算 GPU，Verilog 写的，带自己的指令集和内核程序。读懂它就理解了 CUDA 的线程、线程块、warp 在硬件上是什么</td></tr>
+<tr><td>Programming Massively Parallel Processors（Hwu、Kirk、El Hajj）</td><td>CUDA 编程的标准教材：线程层次、共享内存、访存合并</td></tr>
+<tr><td>General-Purpose Graphics Processor Architectures（Aamodt、Fung、Rogers）</td><td>GPGPU 硬件架构的综述：SIMT 调度、分支发散、内存系统</td></tr>
+<tr><td>Computer Architecture: A Quantitative Approach（Hennessy &amp; Patterson）</td><td>体系结构经典，有专门讲 GPU 和数据级并行的章节</td></tr>
+<tr><td><a href="https://github.com/vortexgpgpu/vortex">Vortex GPGPU</a></td><td>基于 RISC-V 的开源 GPGPU，能在 FPGA 上运行 OpenCL 程序，是“真正能用”的规模</td></tr>
+<tr><td><a href="https://github.com/jbush001/NyuziProcessor">Nyuzi Processor</a></td><td>一个人做的 GPGPU 研究项目，包括用软件在它上面实现 3D 渲染</td></tr>
+</table>
+<h3>建议的学习顺序</h3>
+<ol>
+<li>HDLBits 前 100 题 + 本教程第 1–6 步：会写 Verilog，会用仿真。</li>
+<li>TinyRenderer 全部做完：懂渲染管线的每一步。</li>
+<li>对照 <code>vsfs.v</code> 读 Giesen 的系列文章，然后自己动手做第 13 章的练习。</li>
+<li>读 tiny-gpu，再读 GPGPU 架构那本书：从固定管线走到可编程的 SIMT。</li>
+<li>想做真芯片：上 Tiny Tapeout。</li>
+</ol>
+
+<h2 id="ex">13. 练习</h2>
+<p>由易到难。每题先自己想，再展开看提示。</p>
+<details><summary>1. 不运行程序，预测 <code>-d 2</code> 时 GPU 读到的三角形数是多少</summary><p>提示：错一拍 = 每个 nibble 都往后挪一位。茶壶文件头是 <code>e0 03 00</code>，nibble 序列是 <code>e 0 0 3 0 0 …</code>。GPU 取到的是从第 <i>k</i> 个开始的 6 个 nibble。按 <code>numtri = {pixels[3][2:0], pixels[0], pixels[1]}</code> 拼一下，再用“闪存读取次数 = 1 + numtri × 11”验证。实测是 155 次。</p></details>
+<details><summary>2. 在窗口标题里显示 GPU 实际画完一帧的速度</summary><p>提示：<code>project.v</code> 里有 <code>do_swap</code>（双缓冲交换）。Verilator 加 <code>--public-flat-rw</code> 参数可以从 C++ 读内部信号，或者在 <code>project.v</code> 里加一个输出端口。数每秒交换几次，就是真正的渲染帧率（真芯片上约 6.5 fps）。</p></details>
+<details><summary>3. 让调色板的 0 号颜色（背景）变成深蓝色</summary><p>提示：<code>palette_tool.py</code> 的 <code>shading_ramp(base, background=…)</code>。注意纹理模式里，抖动只用 1–15 号颜色。</p></details>
+<details><summary>4. 用你自己的照片给地球模型换纹理</summary><p>提示：<code>uv run palette_tool.py tex ../3Dmodels/earth_960_tex.bin out.bin 照片.jpg</code>。照片最好是 2:1 的等距柱状投影（equirectangular）图，否则贴到球上会变形。</p></details>
+<details><summary>5. 写一个 cocotb 测试，自动检查“闪存读取次数 = 1 + numtri × 11”</summary><p>提示：仓库的 <code>test/</code> 目录已经有 cocotb 的框架（<code>test.py</code>、<code>Makefile</code>）。把第 3、4 步的芯片模型用 Python 再写一遍，这是很好的复习。</p></details>
+<details><summary>6.（难）透视校正纹理</summary><p>提示：现在是仿射映射，<code>vsfs.v</code> 里 u、v 在屏幕空间线性插值。透视校正要插值 u/w、v/w、1/w，每个像素做一次除法。硬件里已经有 <code>div.v</code>，难点是在“每像素 2 个周期”的预算里塞进一次除法。</p></details>
+<h3>自测问题</h3>
+<details><summary>为什么每个时钟周期要调用两次 <code>eval()</code>？</summary><p>QSPI 控制器用 clk 的下降沿采样数据（<code>always @(negedge clk)</code>），而且 SCK = !clk。只在上升沿 eval，下降沿的逻辑就不会执行。</p></details>
+<details><summary>35h 命令为什么要等片选拉高才生效？</summary><p>数据手册规定模式切换在片选拉高（命令结束）时生效。如果收满 8 bit 就切换，同一个事务里后面的时钟会被当成四线模式解读。</p></details>
+<details><summary>为什么手柄信号要保持 4 个周期？</summary><p>GPU 用两级触发器把外部信号同步到自己的时钟域，再和上一拍比较来找边沿，所以一个电平至少要保持约 3 个周期才一定能被看到。</p></details>
+
+<h2 id="ref">14. 速查与清理</h2>
+<table>
+<tr><th>做什么</th><th>命令</th></tr>
+<tr><td>编译完整版仿真器</td><td><code>cd tinygpu-v2/verilator_sim &amp;&amp; ./build.sh</code></td></tr>
+<tr><td>运行（地球）</td><td><code>./obj_dir/tinygpu_v2</code></td></tr>
+<tr><td>换模型</td><td><code>./obj_dir/tinygpu_v2 ../3Dmodels/jupiter_960_pal.bin</code></td></tr>
+<tr><td>无窗口跑 100 帧</td><td><code>./obj_dir/tinygpu_v2 模型.bin -headless 100</code></td></tr>
+<tr><td>看 QSPI 事务</td><td><code>QSPI_DEBUG=20 ./obj_dir/tinygpu_v2</code></td></tr>
+<tr><td>玩游戏</td><td><code>./obj_dir/tinygpu_v2 -game</code></td></tr>
+<tr><td>录下每一帧渲染结果 + 测帧率</td><td><code>./obj_dir/tinygpu_v2 模型.bin -renders 12</code></td></tr>
+<tr><td>总线占用统计</td><td><code>TINYGPU_PROFILE=1 ./obj_dir/tinygpu_v2 模型.bin -headless 240</code></td></tr>
+<tr><td>PPM 转 PNG</td><td><code>sips -s format png frame_100.ppm --out frame.png</code></td></tr>
+<tr><td>看硬件改动</td><td><code>tinygpu-v2/MODIFICATIONS.md</code>，或在源码里搜 <code>MOD</code></td></tr>
+<tr><td>作者原版硬件</td><td><a href="https://github.com/pongsagon/tt_um_pongsagon_tinygpu_v2">github.com/pongsagon/tt_um_pongsagon_tinygpu_v2</a></td></tr>
+</table>
+<table>
+<tr><th>模型文件</th><th>三角形</th><th>说明</th></tr>
+<tr><td><code>teapot_992_cyan.bin</code></td><td>992</td><td>原版，纯色</td></tr>
+<tr><td><code>earth_960_tex.bin</code></td><td>960</td><td>原版，纹理</td></tr>
+<tr><td><code>torus_2000_pink.bin</code></td><td>2000</td><td>需要改造 1</td></tr>
+<tr><td><code>torus_2000_gold_pal.bin</code></td><td>2000</td><td>需要改造 1 + 2</td></tr>
+<tr><td><code>teapot_992_cyan_pal.bin</code></td><td>992</td><td>需要改造 2</td></tr>
+<tr><td><code>jupiter_960_pal.bin</code> / <code>_fixed.bin</code></td><td>960</td><td>调色板版 / 原版方法，用来对比</td></tr>
+</table>
+<p><b>清理</b>：不用了的话，<code>brew uninstall verilator</code>。GLM 只有编译模型转换工具时才需要，用完可以 <code>brew uninstall glm</code>，要用时再装。uv 的缓存可以用 <code>uv cache clean</code> 清掉。</p>
+<p><b>参考</b>：<a href="https://github.com/pongsagon/tt_um_pongsagon_tinygpu_v2">TinyGPU v2 仓库</a> · <a href="https://github.com/pongsagon/tt07-tiniest-gpu">Tiniest GPU V1</a> · <a href="https://projectf.io/posts/verilog-sim-verilator-sdl/">Project F：Verilator + SDL</a> · <a href="https://verilator.org/guide/latest/">Verilator 文档</a> · <a href="https://tinytapeout.com">Tiny Tapeout</a></p>
+</main></div><script>
+document.querySelectorAll('button.copy').forEach(b=>b.addEventListener('click',()=>{
+  const t=b.parentElement.querySelector('code').innerText;navigator.clipboard.writeText(t);
+  b.textContent='已复制';setTimeout(()=>b.textContent='复制',1200);}));
+</script></body></html>
